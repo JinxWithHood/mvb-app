@@ -49,6 +49,7 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(out['total']['rated'], 0)
         self.assertEqual(out['total']['unrated'], 100.0)
         self.assertIsNone(out['total']['avg'])
+        self.assertIsNone(out['total']['onTime'])                     # nothing to judge → no punctuality
 
     def test_cancelled_stops_count_once(self):
         s = self.s
@@ -59,7 +60,7 @@ class CollectTests(unittest.TestCase):
         out = s.summary(datetime.date(2026, 11, 26), datetime.date(2026, 11, 26))
         t = out['total']
         self.assertEqual(t['n'], 3)                                # A (+1) + two cancelled stops
-        self.assertEqual((t['onTime'], t['cancelled']), (33.3, 66.7))
+        self.assertEqual((t['onTime'], t['cancelled']), (100.0, 66.7))   # punctuality only from stops with realtime
         self.assertEqual(t['avg'], 1.0)                            # average only from stops with realtime
 
     def test_old_days_without_extra_slots(self):

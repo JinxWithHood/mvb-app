@@ -25,7 +25,7 @@
           <header class="st-head">
             <div>
               <h2 id="statsTitle">Pünktlichkeit der Linien</h2>
-              <p class="st-sub">Gemessen an jedem Halt · pünktlich ±2 Min · leicht verspätet +3/+4 · verspätet ab +5 · zu früh ab 3 Min vor Plan · Ausfall / keine Wertung = ohne Echtzeit, nicht bewertbar</p>
+              <p class="st-sub">Gemessen an jedem Halt · pünktlich ±2 Min · leicht verspätet +3/+4 · verspätet ab +5 · zu früh ab 3 Min vor Plan · Ausfall / keine Wertung = ohne Echtzeit, zählt nicht zur Pünktlichkeit</p>
             </div>
           </header>
           <div class="st-controls">
@@ -97,16 +97,20 @@
     const nw = (m) => (m.cancelled == null && m.unrated == null ? null : Math.round(((m.cancelled || 0) + (m.unrated || 0)) * 10) / 10);
 
     function bar(m) {
+        // widths: share of all observed stops; the four rated parts are scaled down by the
+        // Ausfall / keine Wertung share – their own percentages (punctuality) stay based on rated stops only
+        const none = nw(m) || 0;
+        const k = (100 - none) / 100;
         const seg = (cls, pct, label) => (pct > 0
-            ? `<span class="st-seg-${cls}" style="flex-basis:${pct}%" title="${esc(label)}: ${fmt(pct)} %"></span>` : '');
-        return `<div class="st-bar" role="img" aria-label="${fmt(m.early)} % zu früh, ${fmt(m.onTime)} % pünktlich, ${fmt(m.slight)} % leicht verspätet, ${fmt(m.late)} % verspätet, ${fmt(nw(m))} % Ausfall oder keine Wertung">`
+            ? `<span class="st-seg-${cls}" style="flex-basis:${pct * (cls === 'none' ? 1 : k)}%" title="${esc(label)}: ${fmt(pct)} %"></span>` : '');
+        return `<div class="st-bar" role="img" aria-label="Von den Halten mit Echtzeit: ${fmt(m.early)} % zu früh, ${fmt(m.onTime)} % pünktlich, ${fmt(m.slight)} % leicht verspätet, ${fmt(m.late)} % verspätet. ${fmt(nw(m))} % aller Halte ohne Wertung (Ausfall oder keine Echtzeit)">`
             + seg('early', m.early, 'Zu früh (ab 3 Min)') + seg('on', m.onTime, 'Pünktlich (±2 Min)')
             + seg('slight', m.slight, 'Leicht verspätet (+3/+4)') + seg('late', m.late, 'Verspätet (ab +5)')
-            + seg('none', nw(m), 'Ausfall / keine Wertung') + '</div>';
+            + seg('none', none, 'Ausfall / keine Wertung (zählt nicht zur Pünktlichkeit)') + '</div>';
     }
 
     function trendSvg(trend) {
-        const pts = trend.filter((t) => t.n > 0);
+        const pts = trend.filter((t) => t.n > 0 && t.onTime != null);
         if (pts.length < 2) return '';
         // drawn at the real width (no stretched text or oval dots)
         const W = Math.max(260, Math.round((root.querySelector('.st-body') || root).clientWidth || 640)), H = 120, P = 8, n = trend.length;
@@ -115,12 +119,12 @@
         const y = (v) => P + (H - 2 * P) * (1 - (v - low) / (100 - low));
         let path = '', open = false;
         trend.forEach((t, i) => {
-            if (!t.n) { open = false; return; }
+            if (!t.n || t.onTime == null) { open = false; return; }
             path += `${open ? 'L' : 'M'}${x(i).toFixed(1)},${y(t.onTime).toFixed(1)} `;
             open = true;
         });
         const grid = [100, Math.round((100 + low) / 2), low].map((v) => `<line x1="${P}" x2="${W - P - 34}" y1="${y(v)}" y2="${y(v)}" class="st-grid"/><text x="${W - P}" y="${y(v) + 4}" class="st-axis" text-anchor="end">${v} %</text>`).join('');
-        const dots = trend.map((t, i) => (t.n ? `<circle cx="${x(i).toFixed(1)}" cy="${y(t.onTime).toFixed(1)}" r="${n > 60 ? 0 : 3}" class="st-dot"/>` : '')).join('');
+        const dots = trend.map((t, i) => (t.n && t.onTime != null ? `<circle cx="${x(i).toFixed(1)}" cy="${y(t.onTime).toFixed(1)}" r="${n > 60 ? 0 : 3}" class="st-dot"/>` : '')).join('');
         return `<figure class="st-trend">
             <figcaption>Pünktlich pro Tag</figcaption>
             <div class="st-trend-wrap">
@@ -142,7 +146,7 @@
             const t = trend[i];
             tip.hidden = false;
             tip.style.left = `${Math.min(r.width - 150, Math.max(0, clientX - r.left - 75))}px`;
-            tip.innerHTML = `<strong>${esc(deDate(t.date))}</strong>${t.n ? `${fmt(t.onTime)} % pünktlich · Ø ${sign(t.avg)} Min<br>${t.n.toLocaleString('de-DE')} Halte gemessen` : 'keine Messung'}`;
+            tip.innerHTML = `<strong>${esc(deDate(t.date))}</strong>${t.n && t.onTime != null ? `${fmt(t.onTime)} % pünktlich · Ø ${sign(t.avg)} Min<br>${t.n.toLocaleString('de-DE')} Halte gemessen` : 'keine Messung'}`;
         };
         hit.addEventListener('pointermove', (e) => show(e.clientX));
         hit.addEventListener('pointerdown', (e) => show(e.clientX));
@@ -198,8 +202,8 @@
                 ${tile('Leicht verspätet', `${fmt(t.slight)} %`, '+3 bis +4 Min', 'slight')}
                 ${tile('Verspätet', `${fmt(t.late)} %`, 'ab +5 Min', 'late')}
                 ${tile('Zu früh', `${fmt(t.early)} %`, '3 Min oder mehr', 'early')}
-                ${tile('Ausfall / k. Wertung', `${fmt(nw(t))} %`, 'ohne Echtzeit', 'cnl')}
-                ${tile('Halte gemessen', t.n.toLocaleString('de-DE'), since)}
+                ${tile('Ausfall / k. Wertung', `${fmt(nw(t))} %`, 'aller Halte · zählt nicht zur Pünktlichkeit', 'cnl')}
+                ${tile('Halte gemessen', t.n.toLocaleString('de-DE'), `${(t.rated || 0).toLocaleString('de-DE')} mit Echtzeit · ${since}`)}
               </div>`;
             if (d.range !== 'day') html += trendSvg(d.trend || []);
             html += `<div class="st-row">

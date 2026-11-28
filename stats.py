@@ -232,7 +232,8 @@ def _num(s):
 
 
 def _metrics(h):
-    """Shares of all observed stops: zu früh · pünktlich · +3/+4 · ab +5 · Ausfall · keine Wertung (sum 100).
+    """zu früh · pünktlich · +3/+4 · ab +5: shares of the stops WITH realtime (they sum to 100) –
+    Ausfall and keine Wertung never count towards punctuality; their share is of all observed stops.
     Average and maximum only from the stops with realtime."""
     x = h[X_CANCEL] if len(h) > X_CANCEL else 0
     u = h[X_NONE] if len(h) > X_NONE else 0
@@ -261,9 +262,10 @@ def _metrics(h):
             on += c
         mx = dmin if mx is None or dmin > mx else mx
     delayed = slight + late
-    pct = lambda c: round(100 * c / n, 1)
-    return {'n': n, 'rated': rated, 'onTime': pct(on), 'slight': pct(slight), 'late': pct(late), 'early': pct(early),
-            'cancelled': pct(x), 'unrated': pct(u), 'avg': round(s / rated, 2) if rated else None,
+    pr = lambda c: round(100 * c / rated, 1) if rated else None
+    pn = lambda c: round(100 * c / n, 1)
+    return {'n': n, 'rated': rated, 'onTime': pr(on), 'slight': pr(slight), 'late': pr(late), 'early': pr(early),
+            'cancelled': pn(x), 'unrated': pn(u), 'avg': round(s / rated, 2) if rated else None,
             'avgLate': round(late_sum / delayed, 1) if delayed else None, 'max': mx}
 
 
