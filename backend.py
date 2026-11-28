@@ -5409,7 +5409,8 @@ _disr_map_cache = {'ts': 0, 'data': None}
 
 
 _LINE_MENTION = re.compile(r'(?:Nacht)?(?:Linie[n]?|Tram|Straßenbahn(?:linie[n]?)?|Bus(?:linie[n]?|se?s?)?|SEV)[^.;:]*', re.I)
-_ONLY_MENTIONED = re.compile(r'umsteig|alternativ|ausweichen auf|nutzen sie|können .{0,60}nutzen|zur info|stattdessen die linie', re.I)
+_ONLY_MENTIONED = re.compile(r'umsteig|alternativ|ausweichen auf|nutzen sie|können .{0,60}nutzen|zur info|stattdessen die linie|'
+                             r'nicht betroffen|nicht beeinträchtigt|nicht berührt|wie gewohnt|fahren normal|fährt normal|weiterhin (?:normal|regulär|planmäßig)', re.I)
 
 
 def _line_nums(text):

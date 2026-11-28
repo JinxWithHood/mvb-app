@@ -189,7 +189,8 @@ class ApiTests(unittest.TestCase):
 
     def test_night_buses_in_the_text(self):
         it = {'title': 'Linien 52 und N5: Umleitung wegen Havarie', 'lines': [],
-              'desc': 'Umleitung des Nachtbusses N5 nur in Richtung Diesdorf. Umleitung des Nachtbusses N9 (in Richtung Sudenburg).'}
+              'desc': 'Umleitung des Nachtbusses N5 nur in Richtung Diesdorf. Umleitung des Nachtbusses N9 (in Richtung Sudenburg).\n'
+                      'Die Straßenbahnlinien 1 und 5 sind von der Havarie nicht betroffen.'}
         self.assertEqual(self.b._disr_line_keys(it, {'tram:5', 'tram:9', 'bus:52'}), ['bus:52', 'bus:N5', 'bus:N9'])
         self.assertEqual(self.b._disruption_kind(it), 'defect')
         self.assertEqual(self.b._disruption_kind({'title': 'Technikprobleme bei Bussen: Ausfälle möglich',
