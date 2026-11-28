@@ -5408,14 +5408,29 @@ def api_stats():
 _disr_map_cache = {'ts': 0, 'data': None}
 
 
-def _disr_line_keys(item, known):
-    """'Linie 2', 'Linien 2 und 9', 'Bus 52' -> ['tram:2', 'tram:9', 'bus:52'] (only lines we know)."""
-    text = ' '.join(item.get('lines') or []) + ' ' + (item.get('title') or '')
-    parts = ' '.join(re.findall(r'(?:Nacht)?(?:Linie[n]?|Tram|Straßenbahn|Bus(?:linie)?|SEV)[^.;:]*', text, flags=re.I))
-    nums = re.findall(r'(?<![\w:.,])(N\s?\d{1,2}|\d{1,3})(?![\d:.,])', parts)   # night lines keep their N
+_LINE_MENTION = re.compile(r'(?:Nacht)?(?:Linie[n]?|Tram|Straßenbahn(?:linie[n]?)?|Bus(?:linie[n]?|se?s?)?|SEV)[^.;:]*', re.I)
+_ONLY_MENTIONED = re.compile(r'umsteig|alternativ|ausweichen auf|nutzen sie|können .{0,60}nutzen|zur info|stattdessen die linie', re.I)
+
+
+def _line_nums(text):
+    parts = ' '.join(_LINE_MENTION.findall(text or ''))
+    return [n.replace(' ', '') for n in re.findall(r'(?<![\w:.,])(N\s?\d{1,2}|\d{1,3})(?![\d:.,])', parts)]   # night lines keep their N
+
+
+def _disr_line_keys(item, known, main_only=False):
+    """Lines a message is about: the ones in its title, plus lines the text says are diverted / affected.
+    Lines only named as an alternative ("… in die Straßenbahnlinien 2, 5, 9 umsteigen") don't count, and the
+    Verkehrsmelder's own tags are used only when neither title nor text names a line.
+    main_only: just the title lines (those are the ones whose route may be drawn as a diversion)."""
+    nums = _line_nums(item.get('title'))
+    if not main_only:
+        for sent in re.split(r'(?<=[.!?])\s+|\n+', item.get('desc') or ''):
+            if not _ONLY_MENTIONED.search(sent):
+                nums += _line_nums(sent)
+        if not nums:
+            nums = _line_nums(' '.join(item.get('lines') or []))
     keys = []
     for n in nums:
-        n = n.replace(' ', '')
         k = next((k for k in (f'tram:{n}', f'bus:{n}') if k in known), None)
         k = k or (f'bus:{n}' if n.startswith('N') else f'line:{n}')   # not on the map right now: still show it
         if k not in keys:
@@ -5591,11 +5606,11 @@ def _clip_near(polys, anchors, limit):
 
 
 _DISR_KINDS = (
-    ('accident', re.compile(r'unfall|kollision|zusammensto', re.I)),
+    ('accident', re.compile(r'\bunfall\b|\bunfalls\b|verkehrsunfall|kollision|zusammensto', re.I)),
     ('police', re.compile(r'polizei|feuerwehr|rettungs|notarzt|personenschaden|bombenentschärfung|evakuierung', re.I)),
     ('construction', re.compile(r'bauarbeit|baustelle|bauma|gleisbau|gleisarbeit|straßenbau|sanierung|kanalarbeit', re.I)),
     ('event', re.compile(r'veranstaltung|demonstration|\bdemo\b|versammlung|\blauf\b|stadtlauf|marathon|umzug|festival|weihnachtsmarkt|konzert|heimspiel|fußballspiel', re.I)),
-    ('defect', re.compile(r'fahrzeugstörung|technische|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt', re.I)),
+    ('defect', re.compile(r'fahrzeugstörung|technik|technische|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt|havarie|rohrbruch', re.I)),
     ('weather', re.compile(r'unwetter|\bsturm|glätte|schneefall|\bschnee\b|\beis\b|hochwasser|umgestürzte|\bbaum\b', re.I)),
 )
 
@@ -5696,7 +5711,7 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     detour = {}
     if street_anchors and re.search(r'umleit|umgeleitet|weicht|ausweich', text, re.I):
         anchors = street_anchors
-        for k in keys:
+        for k in (_disr_line_keys(item, lines, main_only=True) or keys):     # only the lines the message is about
             live = [s['pts'] for d, s in (lines.get(k, {}).get('shapes') or {}).items() if s.get('pts')]
             regular = net_lines.get(k.split(':', 1)[1]) if k.startswith('tram:') else None
             if not live or not regular:

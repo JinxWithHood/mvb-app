@@ -168,6 +168,32 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(pins), 1)                                                           # not five
         self.assertEqual(pins[0]['label'], 'Hugo-Junkers-Allee')
 
+    def test_transfer_hints_are_not_affected_lines(self):
+        """Real message: tram 2/5/9 are only named as a way to change – no diversion on them."""
+        b = self.b
+        it = {'title': 'Linie 59: Maybachstraße gesperrt – Umleitungen bis März', 'lines': ['Linie 2', 'Linie 5', 'Linie 9', 'Linie 59'],
+              'desc': 'Linie 59: Wegen Bauarbeiten in der Maybachstraße wird diese gesperrt. Es gilt vorübergehend eine neue Linienführung.\n'
+                      'Die Buslinie 59 ist künftig zwischen Stadtpark und Porsestraße unterwegs.\nZur Info:Fahrgäste, die in Richtung Zentraler '
+                      'Busbahnhof (ZOB) beziehungsweise Hauptbahnhof wollen, können ab Hasselbachplatz in die Straßenbahnlinien 2, 5, 9 und den '
+                      'Schienenersatzverkehr 43 umsteigen.'}
+        known = {'tram:2', 'tram:5', 'tram:9', 'bus:59'}
+        self.assertEqual(b._disr_line_keys(it, known), ['bus:59'])
+        # geometry: tram 5 runs differently than OSM near the closed street – still no dashed diversion
+        live = [[52.121, 11.615], [52.125, 11.619], [52.121, 11.625]]
+        _, detour, closed, _, _ = b._disruption_geometry(it, {'tram:5': {'shapes': {'A': {'pts': live}}}, 'bus:59': {}},
+                                                         {'5': [[[52.121, 11.615], [52.121, 11.625]]]}, {},
+                                                         geocode=lambda st: [[[52.1212, 11.618], [52.1212, 11.621]]] if st == 'Maybachstraße' else None)
+        self.assertEqual(detour, {})
+        self.assertEqual(list(closed), ['Maybachstraße'])
+
+    def test_night_buses_in_the_text(self):
+        it = {'title': 'Linien 52 und N5: Umleitung wegen Havarie', 'lines': [],
+              'desc': 'Umleitung des Nachtbusses N5 nur in Richtung Diesdorf. Umleitung des Nachtbusses N9 (in Richtung Sudenburg).'}
+        self.assertEqual(self.b._disr_line_keys(it, {'tram:5', 'tram:9', 'bus:52'}), ['bus:52', 'bus:N5', 'bus:N9'])
+        self.assertEqual(self.b._disruption_kind(it), 'defect')
+        self.assertEqual(self.b._disruption_kind({'title': 'Technikprobleme bei Bussen: Ausfälle möglich',
+                                                  'desc': 'Auch die Abarbeitung von Unfallschäden bindet Kapazitäten.'}), 'defect')
+
     def test_kind_of_disruption(self):
         k = self.b._disruption_kind
         self.assertEqual(k({'title': 'Unfall an der Haltestelle Hasselbachplatz', 'desc': 'Die Polizei ist vor Ort.'}), 'accident')
