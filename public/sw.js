@@ -2,7 +2,7 @@
 // - network-first for the app shell (updates arrive immediately)
 // - cache-first for images/fonts, never caches live API data
 // - Web Push: shows notifications from the server, opens the right tab on tap
-const CACHE_NAME = 'mvb-magdeburg-cache-v9-55';
+const CACHE_NAME = 'mvb-magdeburg-cache-v9-57';
 const CORE_URLS = [
   '/',
   '/index.html',
@@ -43,7 +43,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys =>
-      Promise.all(keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key)))
+      Promise.all(keys.filter(key => key !== CACHE_NAME && key !== 'mvb-prefs').map(key => caches.delete(key)))
     ).then(() => self.clients.claim())
   );
 });
@@ -94,6 +94,19 @@ function apiBase() {
   return self.location.hostname.includes('magdeburg-mobil.onrender.com') ? 'https://mvb-app.onrender.com/api' : '/api';
 }
 
+// the app tells us which skin is on; kept in a tiny cache entry (service workers have no localStorage)
+const PREFS = 'mvb-prefs';
+self.addEventListener('message', event => {
+  const d = event.data || {};
+  if (d.type === 'skin') {
+    event.waitUntil(caches.open(PREFS).then(c => c.put('/__skin', new Response(String(d.skin || '')))));
+  }
+});
+async function currentSkin() {
+  try { const r = await (await caches.open(PREFS)).match('/__skin'); return r ? await r.text() : ''; } catch (e) { return ''; }
+}
+const WINGS_SAYS = ['Psst … da ist was passiert.', 'Hab da was für dich …', 'Na sowas – eine neue Störung.'];
+
 self.addEventListener('push', event => {
   let data = {};
   try {
@@ -121,7 +134,17 @@ self.addEventListener('push', event => {
       ? [{ action: 'open', title: 'Details ansehen' }]
       : data.kind === 'reminder' ? [{ action: 'open', title: 'Abfahrten öffnen' }] : [],
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  event.waitUntil((async () => {
+    // Wings skin: disruptions arrive in her look
+    if (data.kind === 'disruption' && (await currentSkin()) === 'wings') {
+      options.icon = '/assets/wings-push-icon.png';
+      options.image = '/assets/wings-push-banner.jpg';
+      options.body = `${WINGS_SAYS[Math.floor(Math.random() * WINGS_SAYS.length)]}\n${options.body}`;
+      options.vibrate = [60, 40, 60, 40, 200];
+      return self.registration.showNotification(`🖤 ${title}`, options);
+    }
+    return self.registration.showNotification(title, options);
+  })());
 });
 
 async function showPin(data, title) {

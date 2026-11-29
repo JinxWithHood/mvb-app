@@ -383,6 +383,7 @@ document.addEventListener('DOMContentLoaded', () => {
         setFavicon(theme === 'wings' ? 'assets/wings-icon.svg' : null);
         wingsNight();
         wingsBlink();
+        tellSkin(theme);
         document.body.setAttribute('data-theme', theme);
 
         if (theme === 'light') {
@@ -476,6 +477,53 @@ document.addEventListener('DOMContentLoaded', () => {
         wingsBlink();
         showToast(on ? '👁 Blinzeln an' : '👁 Blinzeln aus', 'success');
     });
+
+    // ---- Wings: new disruptions are announced by the girl herself (instead of the plain toast) ----
+    const WINGS_LINES = {
+        normal: ['Psst … da ist was passiert.', 'Na sowas – eine neue Störung.', 'Hab da was für dich …', 'Kleine Planänderung für dich.'],
+        critical: ['Oh oh … das wird ungemütlich.', 'Achtung – das ist ernst.', 'Das gefällt mir gar nicht …'],
+        done: ['Entwarnung – läuft wieder.'],
+    };
+    function wingsAlert(alert, count) {
+        if (!alert) return;
+        document.querySelectorAll('.wings-alert').forEach((x) => x.remove());
+        const crit = !!alert.critical;
+        const pool = WINGS_LINES[crit ? 'critical' : 'normal'];
+        const said = pool[Math.floor(Math.random() * pool.length)];
+        const lines = (alert.lines || []).slice(0, 6).map((l) => `<span class="wa-line">${escapeHtml(String(l).replace(/^Linie\s*/i, ''))}</span>`).join('');
+        const more = count > 1 ? `<small class="wa-more">+ ${count - 1} weitere</small>` : '';
+        const box = document.createElement('div');
+        box.className = 'wings-alert' + (crit ? ' crit' : '');
+        box.setAttribute('role', 'alert');
+        box.innerHTML = `
+            <div class="wa-girl" aria-hidden="true"></div>
+            <div class="wa-bubble">
+              <button type="button" class="wa-x" aria-label="Schließen">×</button>
+              <p class="wa-said">${escapeHtml(said)}</p>
+              <strong class="wa-title">${escapeHtml(alert.title || 'Neue Störung')}</strong>
+              ${lines ? `<div class="wa-lines">${lines}</div>` : ''}
+              <div class="wa-foot">${more}<button type="button" class="wa-go">Ansehen</button></div>
+            </div>`;
+        document.body.appendChild(box);
+        if ('vibrate' in navigator) { try { navigator.vibrate(crit ? [60, 40, 60, 40, 200] : [40, 60, 120]); } catch (e) {} }
+        requestAnimationFrame(() => requestAnimationFrame(() => box.classList.add('on')));
+        let t = null;
+        const close = () => { clearTimeout(t); box.classList.remove('on'); box.classList.add('off'); setTimeout(() => box.remove(), 600); };
+        t = setTimeout(close, crit ? 20000 : 13000);
+        box.addEventListener('mouseenter', () => clearTimeout(t));
+        box.querySelector('.wa-x').addEventListener('click', close);
+        box.querySelector('.wa-go').addEventListener('click', () => { close(); switchTab('alerts'); });
+    }
+    window.MVBWingsAlert = { show: (a, n) => wingsAlert(a || { title: 'Linie 9: Umleitung wegen Bauarbeiten', lines: ['Linie 9', 'Linie N9'] }, n || 1) };
+
+    // tell the service worker which skin is on (push notifications get the Wings look)
+    function tellSkin(theme) {
+        try {
+            const msg = { type: 'skin', skin: theme };
+            if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(msg);
+            else if (navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => r.active && r.active.postMessage(msg)).catch(() => {});
+        } catch (e) { /* ignore */ }
+    }
 
     // at night (22–5 Uhr) the Wings skin gets more intense: more fog, more feathers, eyes in the header
     let nightTimer = null, nightOn = null;
@@ -3521,7 +3569,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 // In-page hint (the real push notification comes from the server via push.js)
                 const newestAlert = rawDisruptionsData.find(a => brandNewIds.includes(a.id));
-                showToast(`🚨 Neue Störung: ${newestAlert ? newestAlert.title : 'Neue Meldung'}`, 'critical');
+                if (currentTheme === 'wings') wingsAlert(newestAlert, brandNewIds.length);
+                else showToast(`🚨 Neue Störung: ${newestAlert ? newestAlert.title : 'Neue Meldung'}`, 'critical');
             }
         } catch (err) {
             console.warn('Hintergrundcheck Fehler:', err);
