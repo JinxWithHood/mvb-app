@@ -39,44 +39,54 @@
     const reduced = () => window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const app = () => document.getElementById('app') || document.body;
 
-    // a plain modern low-floor tram, drawn here (no photo) for the drive-by
-    const TRAM_SVG = `<svg viewBox="0 0 520 90" aria-hidden="true">
-        <defs><linearGradient id="fifBody" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8fafc"/><stop offset="1" stop-color="#d9e2e7"/></linearGradient></defs>
-        <path d="M250 4v10M232 4h36" stroke="#94a3b8" stroke-width="3" stroke-linecap="round"/>
-        <path d="M18 20h470c14 0 26 10 28 24l2 26H12l-2-30c0-11 4-20 8-20z" fill="url(#fifBody)" stroke="#0f172a" stroke-width="2"/>
-        <path d="M12 62h506" stroke="#16a34a" stroke-width="7"/>
-        <path d="M12 69h506" stroke="#0ea5a4" stroke-width="3"/>
-        ${[0, 1, 2, 3, 4].map(i => `<rect x="${40 + i * 92}" y="28" width="${i === 4 ? 60 : 70}" height="24" rx="4" fill="#0f2a33"/>`).join('')}
-        <path d="M486 26c12 2 22 10 24 22h-24z" fill="#0f2a33"/>
-        ${[0, 1, 2, 3].map(i => `<path d="M${120 + i * 92} 20v50" stroke="#94a3b8" stroke-width="1.5"/>`).join('')}
-        <circle cx="508" cy="58" r="3.5" fill="#fef9c3"/>
-        ${[70, 180, 340, 450].map(x => `<circle cx="${x}" cy="76" r="9" fill="#1e293b"/><circle cx="${x}" cy="76" r="3.5" fill="#94a3b8"/>`).join('')}
-        <text x="455" y="45" font-family="Inter, system-ui, sans-serif" font-size="13" font-weight="800" fill="#4ade80">FiF</text>
-      </svg>`;
+    // the app's own Flexity picture (side view) – it drives right → left
+    const TRAM_IMG = '<img src="assets/tram_mvb.png" alt="" decoding="async">';
 
     function activate() {
         try { localStorage.setItem('fif_unlocked', 'true'); } catch (e) { /* ignore */ }
         if (window.MVBApp && window.MVBApp.applyTheme) window.MVBApp.applyTheme('fif');
     }
 
+    // signal → a curtain closes over the page → the Flexity drives in from the right; behind its tail the
+    // curtain opens again and the page underneath is already in the FiF design
     function fire() {
         if (busy) return;
         busy = true;
         if (navigator.vibrate) { try { navigator.vibrate([60, 40, 60, 40, 160]); } catch (e) { /* ignore */ } }
         const stage = el('div', 'fif-stage', `
+            <div class="fif-curtain" aria-hidden="true"></div>
             <div class="fif-signal" aria-hidden="true"><span></span><span></span><span class="go"></span></div>
-            <div class="fif-sweep" aria-hidden="true"></div>
-            <div class="fif-tram" aria-hidden="true">${TRAM_SVG}</div>`);
+            <div class="fif-rail" aria-hidden="true"></div>
+            <div class="fif-tram" aria-hidden="true">${TRAM_IMG}</div>`);
         document.body.appendChild(stage);
-        const quick = reduced();
-        requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.add('signal')));
-        setTimeout(() => stage.classList.add('drive'), quick ? 50 : 900);              // signal → tram drives in
-        setTimeout(activate, quick ? 100 : 1900);                                      // the FiF theme appears behind it
-        setTimeout(() => {
+        const curtain = stage.querySelector('.fif-curtain');
+        const tram = stage.querySelector('.fif-tram');
+        const end = () => {
             stage.classList.add('done');
             if (window.MVBApp && window.MVBApp.showToast) window.MVBApp.showToast('🚋💚 FiF Secret aktiviert! 💚🚋', 'success');
-            setTimeout(() => { stage.remove(); busy = false; }, 900);
-        }, quick ? 200 : 3000);
+            setTimeout(() => { stage.remove(); busy = false; }, 700);
+        };
+        if (reduced()) { activate(); stage.classList.add('signal'); setTimeout(end, 400); return; }
+        requestAnimationFrame(() => requestAnimationFrame(() => stage.classList.add('signal')));
+        setTimeout(() => {
+            stage.classList.add('drive');
+            activate();                                   // hidden under the curtain for now
+            const vw = window.innerWidth;
+            const len = tram.getBoundingClientRect().width;
+            const dist = vw + len + 40;
+            const dur = Math.min(3600, 1900 + len * 0.9);
+            const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2);
+            const t0 = performance.now();
+            const step = (now) => {
+                const p = Math.min(1, (now - t0) / dur);
+                const x = vw - dist * ease(p);            // left edge of the tram
+                tram.style.transform = `translate3d(${x}px, 0, 0)`;
+                const tail = Math.max(0, Math.min(vw, x + len));
+                curtain.style.clipPath = `inset(0 ${vw - tail}px 0 0)`;   // open behind the tram
+                if (p < 1) requestAnimationFrame(step); else end();
+            };
+            requestAnimationFrame(step);
+        }, 1000);
     }
 
     // only the search bar (Haltestelle / Ziel) – on-screen and physical keyboards both send input events

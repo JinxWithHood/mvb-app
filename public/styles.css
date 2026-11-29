@@ -9038,29 +9038,25 @@ body.settings-open { overflow: hidden; }
    36. FiF Secret 🚋💚 – signal + drive-by (the theme itself: see FiF THEME at the end)
    ============================================================ */
 .fif-stage { position: fixed; inset: 0; z-index: 9000; pointer-events: none; overflow: hidden; }
-.fif-stage::before { content: ''; position: absolute; inset: 0; background: rgba(2, 12, 10, 0.55); opacity: 0; transition: opacity .35s ease; }
-.fif-stage.signal::before { opacity: 1; }
-.fif-stage.done::before { opacity: 0; transition-duration: .8s; }
+.fif-curtain { position: absolute; inset: 0; background: radial-gradient(120% 80% at 50% 30%, #0a2a24 0%, #03100d 70%); opacity: 0; transition: opacity .45s ease; }
+.fif-stage.signal .fif-curtain { opacity: .97; }
+.fif-stage.done .fif-curtain { opacity: 0; }
 .fif-signal { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%) scale(.8); display: flex; flex-direction: column; gap: 8px;
   padding: 12px 10px; background: #0b1110; border: 3px solid #1f2a28; border-radius: 16px; opacity: 0; transition: opacity .3s ease, transform .3s ease;
   box-shadow: 0 10px 40px rgba(0, 0, 0, .6); }
 .fif-signal span { width: 26px; height: 26px; border-radius: 50%; background: #1d2725; }
 .fif-stage.signal .fif-signal { opacity: 1; transform: translate(-50%, -50%) scale(1); }
-.fif-stage.signal .fif-signal .go { background: #34d399; box-shadow: 0 0 22px #34d399, 0 0 60px rgba(52, 211, 153, .6); animation: fif-blink .5s ease-in-out 2; }
-.fif-stage.drive .fif-signal { opacity: 0; transition-delay: .5s; }
+.fif-stage.signal .fif-signal .go { background: #34d399; box-shadow: 0 0 22px #34d399, 0 0 60px rgba(52, 211, 153, .6); animation: fif-blink .45s ease-in-out 2; }
+.fif-stage.drive .fif-signal { opacity: 0; transition-delay: .2s; }
 @keyframes fif-blink { 50% { opacity: .35; box-shadow: none; } }
-.fif-sweep { position: absolute; inset: 0; background: linear-gradient(110deg, rgba(4, 120, 87, .85), rgba(14, 116, 144, .85));
-  clip-path: inset(0 0 0 100%); }
-.fif-stage.drive .fif-sweep { animation: fif-sweep 1.9s cubic-bezier(.55, .05, .3, 1) forwards; }
-@keyframes fif-sweep { 0% { clip-path: inset(0 0 0 100%); opacity: 1; } 70% { clip-path: inset(0 0 0 0); opacity: 1; } 100% { clip-path: inset(0 0 0 0); opacity: 0; } }
-.fif-tram { position: absolute; bottom: 14%; left: 100%; width: min(720px, 120vw); filter: drop-shadow(0 12px 18px rgba(0, 0, 0, .45)); }
-.fif-tram svg { display: block; width: 100%; height: auto; }
-.fif-stage.drive .fif-tram { animation: fif-drive 2s cubic-bezier(.45, .05, .35, 1) forwards; }
-@keyframes fif-drive { from { transform: translateX(0); } to { transform: translateX(calc(-100vw - 100%)); } }
-
+.fif-rail { position: absolute; left: 0; right: 0; bottom: calc(10% - 3px); height: 6px; background: linear-gradient(#9ca3af, #4b5563); opacity: 0; transition: opacity .3s ease .3s; }
+.fif-stage.signal .fif-rail { opacity: .9; }
+.fif-stage.done .fif-rail { opacity: 0; transition-delay: 0s; }
+.fif-tram { position: absolute; bottom: calc(10% - 1px); left: 0; width: max(min(1150px, 125vw), 620px); transform: translate3d(110vw, 0, 0);
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, .55)); will-change: transform; }
+.fif-tram img { display: block; width: 100%; height: auto; }
 @media (prefers-reduced-motion: reduce) {
-  .fif-stage.drive .fif-tram, .fif-stage.drive .fif-sweep { animation: none; }
-  .fif-tram { display: none; }
+  .fif-tram, .fif-rail { display: none; }
 }
 
 /* ============================================================
@@ -9657,8 +9653,8 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
   --secondary: #22d3ee;
   --accent: #2dd4bf;
   --bg-base: #03130f;
-  --app-bg: linear-gradient(180deg, rgba(3, 19, 16, 0.55) 0%, rgba(3, 19, 16, 0.86) 380px, rgba(3, 19, 16, 0.95) 100%),
-            url('assets/secret-1404.jpg') center 28% / cover no-repeat;
+  --app-bg: linear-gradient(180deg, rgba(3, 19, 16, 0.25) 0%, rgba(3, 19, 16, 0.40) 45%, rgba(3, 19, 16, 0.78) 80%, rgba(3, 19, 16, 0.90) 100%),
+            url('assets/secret-1404.jpg') 30% 40% / cover no-repeat;
   --bg-primary: #05201b;
   --card-bg: rgba(5, 30, 26, 0.80);
   --card-bg-hover: rgba(7, 42, 36, 0.90);
@@ -9672,8 +9668,7 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
   --surface-hover: rgba(45, 212, 191, 0.15);
   --input-bg: rgba(2, 20, 17, 0.72);
   --header-bg: linear-gradient(90deg, rgba(4, 56, 47, 0.94), rgba(7, 58, 74, 0.94));
-  --hero-bg: linear-gradient(115deg, rgba(4, 120, 87, 0.80) 0%, rgba(15, 118, 110, 0.70) 48%, rgba(14, 116, 144, 0.62) 100%),
-             url('assets/secret-1404.jpg') center 38% / cover no-repeat;
+  --hero-bg: linear-gradient(90deg, rgba(3, 40, 33, 0.72) 0%, rgba(3, 40, 33, 0.35) 50%, rgba(3, 40, 33, 0.12) 100%);
   --nav-bg: rgba(3, 24, 21, 0.92);
   --ring: rgba(45, 212, 191, 0.32);
   --shadow-md: 0 14px 34px -14px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(45, 212, 191, 0.05);
@@ -9695,18 +9690,9 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 #app.theme-fif .nav-link.active { background: linear-gradient(110deg, #059669, #0e7490); color: #fff; box-shadow: 0 6px 18px rgba(16, 185, 129, .35); }
 
 /* hero: the photo shows through; a track runs along the bottom with a little tram on it */
-#app.theme-fif .hero-container { position: relative; overflow: hidden; border: 1px solid rgba(110, 231, 183, 0.35); box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .8); }
-#app.theme-fif .hero-container::after {
-  content: ''; position: absolute; inset: auto 0 0 0; height: 22px; pointer-events: none; opacity: .75; z-index: 0; border-radius: 0;
-  background: url('assets/fif-rails.svg') 0 0 / 48px 22px repeat-x;
-}
-#app.theme-fif .hero-container::before {
-  content: ''; position: absolute; inset: auto auto 6px -90px; width: 84px; height: 16px; pointer-events: none; z-index: 1; opacity: 1;
-  border-radius: 8px 12px 3px 3px; background: linear-gradient(180deg, #f8fafc 0 55%, #10b981 55% 75%, #0e7490 75%);
-  box-shadow: inset 10px 3px 0 -6px #0f2a33, inset 30px 3px 0 -6px #0f2a33, 0 4px 8px rgba(0, 0, 0, .4);
-  animation: fif-hero-tram 14s linear infinite;
-}
-@keyframes fif-hero-tram { 0% { transform: translateX(0); } 100% { transform: translateX(calc(100vw + 180px)); } }
+#app.theme-fif .hero-container { background: var(--hero-bg); border: 1px solid rgba(110, 231, 183, 0.28); box-shadow: 0 24px 60px -24px rgba(0, 0, 0, .8); }
+#app.theme-fif .hero-container::before, #app.theme-fif .hero-container::after { display: none; }
+#app.theme-fif .search-widget-card.glass-card { background: rgba(3, 26, 22, 0.66) !important; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 #app.theme-fif .hero-eyebrow { color: #a7f3d0; }
 #app.theme-fif .hero-title { text-shadow: 0 2px 18px rgba(0, 0, 0, .45); }
 
@@ -9724,7 +9710,6 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 #app.theme-fif .departure-card:hover,
 #app.theme-fif .connection-card:hover { box-shadow: inset 3px 0 0 #67e8f9, 0 18px 40px -16px rgba(16, 185, 129, .35); }
 #app.theme-fif .home-card-icon { background: linear-gradient(135deg, #10b981, #0e7490) !important; color: #fff; }
-#app.theme-fif .search-widget-card.glass-card { background: rgba(3, 26, 22, 0.86); border: 1px solid rgba(110, 231, 183, 0.30); }
 
 /* buttons: signal green */
 #app.theme-fif .submit-btn { background: linear-gradient(110deg, #059669, #0d9488 50%, #0e7490); border: 0; box-shadow: 0 10px 26px -8px rgba(16, 185, 129, .6); }
@@ -9739,8 +9724,7 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 #app.theme-fif ::selection { background: #6ee7b7; color: #03130f; }
 
 @media (prefers-reduced-motion: reduce) {
-  #app.theme-fif .app-header::after, #app.theme-fif .hero-container::before { animation: none; }
-  #app.theme-fif .hero-container::before { display: none; }
+  #app.theme-fif .app-header::after { animation: none; }
 }
 
 
