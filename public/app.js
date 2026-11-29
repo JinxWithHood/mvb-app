@@ -753,7 +753,7 @@ document.addEventListener('DOMContentLoaded', () => {
     // Only hashes here. Progress lives in this tab for 3 minutes; any other order starts from scratch.
     const WINGS_STEPS = [
         '55f4d3c59ccc6a112bb81006f83bcbef0b38149dd53505ef8b02b5433e6efbfe',
-        '17e44715bf16ba1c9ff7c482c279f11bdb5749159ee3ea1060e50b295bfa5c2f',
+        '04cc1e6a71880b910933288da10b316d028f3123455fa557202f1e84c93898dd',
         WINGS_HASH,
     ];
     const WINGS_STEP_TTL = 180000;
@@ -786,11 +786,16 @@ document.addEventListener('DOMContentLoaded', () => {
         t.value = '';
         t.dispatchEvent(new Event('input', { bubbles: true }));
     }
+    // umlauts typed either way count the same (ü or ue)
+    function cleanSecret(v) {
+        return (v || '').normalize('NFC').toLowerCase().replace(/[\s\-_]/g, '')
+            .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+    }
     let stepTimer = null;
     document.addEventListener('input', async (e) => {
         const t = e.target;
         if (!t || t.tagName !== 'INPUT' || !t.closest('#unifiedSearchWidget')) return;
-        const clean = (t.value || '').toLowerCase().replace(/[\s\-_]/g, '');
+        const clean = cleanSecret(t.value);
         clearTimeout(stepTimer);
         if (!clean) return;
         if (clean.length >= JINX_LEN && (await sha256Hex(clean.slice(-JINX_LEN))) === JINX_HASH) {
@@ -806,7 +811,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const next = hash === WINGS_STEPS[0] ? 1 : (hash === WINGS_STEPS[1] && stage === 1 ? 2 : 0);
         if (!next) return;
         stepTimer = setTimeout(async () => {
-            const now = (t.value || '').toLowerCase().replace(/[\s\-_]/g, '');
+            const now = cleanSecret(t.value);
             if ((await sha256Hex(now)) !== hash) return;
             setWingsStage(next);
             clearField(t);
