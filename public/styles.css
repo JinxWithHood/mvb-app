@@ -9772,7 +9772,7 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
   --surface-hover: rgba(232, 121, 249, 0.10);
   --input-bg: rgba(5, 4, 10, 0.70);
   --header-bg: rgba(5, 4, 9, 0.82);
-  --hero-bg: linear-gradient(180deg, transparent 0, transparent calc(var(--showcase, 0px) - 60px), rgba(5, 4, 9, 0.62) calc(var(--showcase, 0px) + 60px), rgba(5, 4, 9, 0.72) 100%);
+  --hero-bg: linear-gradient(90deg, rgba(5, 4, 9, 0.62) 0%, rgba(5, 4, 9, 0.30) 50%, rgba(5, 4, 9, 0.15) 100%);
   --nav-bg: rgba(6, 5, 11, 0.92);
   --ring: rgba(217, 70, 239, 0.32);
   --shadow-md: 0 16px 36px -16px rgba(0, 0, 0, 0.85);
@@ -9857,20 +9857,15 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* Bild-Themes (Jinx, JinxWithWings): auf der Startseite bleibt oben eine Bühne frei,
    damit das Bild (fester Hintergrund, eine durchgehende Ebene) richtig zu sehen ist –
    Titel und Suche rücken darunter. */
-#app.theme-jinx { --showcase: clamp(120px, 22vh, 260px); }
-#app.theme-wings { --showcase: clamp(140px, 26vh, 300px); }
-#app.theme-jinx[data-view="home"] .hero-container,
-#app.theme-wings[data-view="home"] .hero-container { padding-top: var(--showcase); }
+/* no extra space above the hero any more – normal layout, the picture shows through the hero */
+#app.theme-jinx, #app.theme-wings { --showcase: 0px; }
 #app.theme-jinx:not([data-view="home"]), #app.theme-wings:not([data-view="home"]) { --showcase: 0px; }
 #app.theme-wings .hero-container { background: var(--hero-bg); backdrop-filter: none; -webkit-backdrop-filter: none; border-color: rgba(232, 121, 249, 0.18); }
 #app.theme-wings .search-widget-card.glass-card { background: rgba(6, 5, 11, 0.62); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
 #app.theme-jinx .hero-container {
   background:
     url('assets/jinx-splatter.svg') left calc(var(--showcase, 0px) - 40px) / 600px 420px no-repeat,
-    linear-gradient(180deg, transparent 0, transparent calc(var(--showcase, 0px) - 60px), rgba(14, 6, 26, 0.55) calc(var(--showcase, 0px) + 60px), rgba(14, 6, 26, 0.62) 100%),
+    linear-gradient(90deg, rgba(14, 6, 26, 0.58) 0%, rgba(14, 6, 26, 0.22) 55%, rgba(14, 6, 26, 0.12) 100%),
     radial-gradient(520px 260px at 8% 100%, rgba(255, 46, 151, 0.35), transparent 70%);
 }
-@media (max-width: 760px) {
-  #app.theme-jinx { --showcase: 24vh; }
-  #app.theme-wings { --showcase: 28vh; }
-}
+
