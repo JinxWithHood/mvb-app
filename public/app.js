@@ -427,35 +427,67 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.appendChild(featherBox);
     }
 
+    // ---- JinxWithWings intro: darkness & fog → violet eyes open → lightning, the wings spread
+    //      (the picture opens from the centre) with a feather storm → title → fades into the theme ----
     function triggerWings() {
         if (document.querySelector('.wings-reveal')) return;
         try { localStorage.setItem('wings_unlocked', 'true'); } catch (e) {}
-        if ('vibrate' in navigator) { try { navigator.vibrate([40, 60, 40, 60, 220]); } catch (e) {} }
+        const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        // the picture is placed exactly like the theme background (cover, centre top) → seamless hand-over
+        const IW = 1376, IH = 768, vw = window.innerWidth, vh = window.innerHeight;
+        const sc = Math.max(vw / IW, vh / IH), x0 = (vw - IW * sc) / 2;
+        const eye = (x, y) => `left:${(x0 + x * sc).toFixed(0)}px;top:${(y * sc).toFixed(0)}px`;
+        const cx = x0 + 692 * sc, cy = 360 * sc;                 // between the eyes – the wings open from here
+        // wing-shaped opening: the same 8-point outline, tiny → far beyond the screen
+        const WING = [[0, -0.3], [1.15, -0.95], [1.45, 0.05], [0.95, 0.9], [0, 0.55], [-0.95, 0.9], [-1.45, 0.05], [-1.15, -0.95]];
+        const poly = (k) => `polygon(${WING.map(([x, y]) => `${(cx + x * k).toFixed(1)}px ${(cy + y * k).toFixed(1)}px`).join(',')})`;
+        const big = Math.max(vw, vh) * 2.2;
+        let feathers = '';
+        for (let i = 0; i < 46; i++) {
+            const side = i % 2 ? 1 : -1;
+            const a = (side > 0 ? 0 : Math.PI) + (Math.random() - 0.5) * 1.6;
+            const d = 0.35 + Math.random() * 0.75;
+            const near = Math.random() < 0.3;
+            feathers += `<span class="wf2${near ? ' near' : ''}" style="--x:${(Math.cos(a) * d * vw).toFixed(0)}px;--y:${(Math.sin(a) * d * vh * 0.6 + vh * 0.35).toFixed(0)}px;`
+                + `--r:${Math.round(Math.random() * 900 - 450)}deg;--d:${(Math.random() * 0.5).toFixed(2)}s;--s:${(near ? 1.6 + Math.random() : 0.6 + Math.random() * 0.7).toFixed(2)};`
+                + `left:${cx.toFixed(0)}px;top:${cy.toFixed(0)}px">${FEATHER_SVG}</span>`;
+        }
+        const title = 'JinxWithWings'.split('').map((c, i) => `<span style="--i:${i}">${c}</span>`).join('');
         const reveal = document.createElement('div');
         reveal.className = 'wings-reveal';
         reveal.setAttribute('role', 'dialog');
         reveal.setAttribute('aria-label', 'JinxWithWings');
-        let burst = '';
-        for (let i = 0; i < 26; i++) {
-            const a = (i / 26) * Math.PI * 2 + Math.random() * 0.3;
-            const d = 38 + Math.random() * 30;
-            burst += `<span class="wb" style="--x:${(Math.cos(a) * d).toFixed(1)}vmax;--y:${(Math.sin(a) * d * 0.7).toFixed(1)}vmax;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.35).toFixed(2)}s">${FEATHER_SVG}</span>`;
-        }
-        reveal.innerHTML = `<div class="wings-img"></div><div class="wings-burst">${burst}</div>
-            <div class="wings-title"><b>JinxWithWings</b><small>Antippen zum Weiterfliegen</small></div>`;
+        reveal.innerHTML = `
+            <div class="wr-fog a"></div><div class="wr-fog b"></div>
+            <div class="wr-img" style="--cx:${cx.toFixed(0)}px;--cy:${cy.toFixed(0)}px;--p0:${poly(0.01)};--p1:${poly(big)};background-size:${(IW * sc).toFixed(0)}px auto;background-position:${x0.toFixed(0)}px 0"></div>
+            <i class="wr-eye" style="${eye(645, 342)}"></i><i class="wr-eye" style="${eye(740, 342)}"></i>
+            <div class="wr-flash"></div>
+            <div class="wr-feathers">${feathers}</div>
+            <div class="wr-title"><b>${title}</b><small>Die Nacht gehört dir</small></div>
+            <div class="wr-skip">Antippen zum Überspringen</div>`;
         document.body.appendChild(reveal);
-        requestAnimationFrame(() => requestAnimationFrame(() => reveal.classList.add('on')));
+        const timers = [];
+        const at = (ms, fn) => timers.push(setTimeout(fn, reduced ? Math.min(ms, 300) : ms));
         let done = false;
         const finish = () => {
             if (done) return;
             done = true;
+            timers.forEach(clearTimeout);
             applyTheme('wings');
-            reveal.classList.add('out');
-            setTimeout(() => reveal.remove(), 1200);
+            reveal.classList.add('st-eyes', 'st-open', 'st-title', 'out');
+            setTimeout(() => reveal.remove(), 1300);
             showToast('🖤 JinxWithWings aktiviert 🖤', 'success');
         };
+        requestAnimationFrame(() => requestAnimationFrame(() => reveal.classList.add('on')));
+        at(500, () => reveal.classList.add('st-eyes'));                       // the eyes light up in the dark
+        at(1900, () => {                                                       // lightning, the wings spread
+            reveal.classList.add('st-open');
+            if ('vibrate' in navigator) { try { navigator.vibrate([30, 30, 160]); } catch (e) {} }
+        });
+        at(2300, () => applyTheme('wings'));                                   // already there behind the picture
+        at(2900, () => reveal.classList.add('st-title'));
+        at(6200, finish);
         reveal.addEventListener('click', finish);
-        setTimeout(finish, 5200);
     }
 
     function triggerJinxExplosion() {
