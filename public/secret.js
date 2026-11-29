@@ -6,8 +6,11 @@
 (function () {
     'use strict';
 
-    const HASH = '4dfcdb46e07f11685bf52d6121ea893f8ab84dc1e089b1dfcae3161b2d416143';
-    const LEN = 16;
+    // [SHA-256 of the last n characters (lower case, no spaces), n] – the current word and the old one from October
+    const WORDS = [
+        ['f0330fbc7ca69748b80957a082fd99bcfd64a32a196f473f5942a42012f8663b', 21],
+        ['4dfcdb46e07f11685bf52d6121ea893f8ab84dc1e089b1dfcae3161b2d416143', 16],
+    ];
     let busy = false;
 
     async function sha256(text) {
@@ -19,7 +22,9 @@
     async function matches(raw) {
         const v = String(raw || '').trim().toLowerCase();
         for (const cand of new Set([v, v.replace(/\s+/g, '')])) {
-            if (cand.length >= LEN && (await sha256(cand.slice(-LEN))) === HASH) return true;
+            for (const [hash, n] of WORDS) {
+                if (cand.length >= n && (await sha256(cand.slice(-n))) === hash) return true;
+            }
         }
         return false;
     }
