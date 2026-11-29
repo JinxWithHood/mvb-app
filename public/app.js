@@ -369,15 +369,16 @@ document.addEventListener('DOMContentLoaded', () => {
         drawParticles();
     }
 
-    const THEME_META_COLORS = { light: '#018e4a', dark: '#041c10', jinx: '#10081e', fif: '#04382f', wings: '#07060c' };
+    const THEME_META_COLORS = { light: '#018e4a', dark: '#041c10', jinx: '#10081e', fif: '#04382f', wings: '#07060c', fcm: '#0a1d4a' };
     const themeIconSvg = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
 
     function applyTheme(theme) {
-        if (!['light', 'dark', 'jinx', 'fif', 'wings'].includes(theme)) theme = 'light';
+        if (!['light', 'dark', 'jinx', 'fif', 'wings', 'fcm'].includes(theme)) theme = 'light';
         currentTheme = theme;
-        appContainer.classList.remove('theme-light', 'theme-dark', 'theme-jinx', 'theme-fif', 'theme-wings');
+        appContainer.classList.remove('theme-light', 'theme-dark', 'theme-jinx', 'theme-fif', 'theme-wings', 'theme-fcm');
         appContainer.classList.add(`theme-${theme}`);
-        if (theme === 'fif' || theme === 'wings') appContainer.classList.add('theme-dark');   // both build on the dark theme
+        const onDark = theme === 'fif' || theme === 'wings' || theme === 'fcm';
+        if (onDark) appContainer.classList.add('theme-dark');   // the secret themes build on the dark theme
         wingsFeathers(theme === 'wings');
         document.body.setAttribute('data-theme', theme);
 
@@ -390,12 +391,12 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (theme === 'jinx') {
             if (themeToggleBtn) themeToggleBtn.textContent = '💣';
             initJinxParticleCanvas();
-        } else if (theme === 'fif' || theme === 'wings') {
-            if (themeToggleBtn) themeToggleBtn.textContent = theme === 'fif' ? '🚋' : '🖤';
+        } else if (onDark) {
+            if (themeToggleBtn) themeToggleBtn.textContent = { fif: '🚋', wings: '🖤', fcm: '⚽' }[theme];
             if (jinxCanvas) jinxCanvas.style.display = 'none';
         }
 
-        if (window.LiveMap) window.LiveMap.setTheme(theme === 'fif' || theme === 'wings' ? 'dark' : theme);
+        if (window.LiveMap) window.LiveMap.setTheme(onDark ? 'dark' : theme);
 
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) metaTheme.setAttribute('content', THEME_META_COLORS[theme]);
@@ -515,7 +516,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (themeToggleBtn) {
         themeToggleBtn.addEventListener('click', () => {
-            if (currentTheme === 'jinx' || currentTheme === 'fif' || currentTheme === 'wings') {
+            if (['jinx', 'fif', 'wings', 'fcm'].includes(currentTheme)) {
                 applyTheme('dark');
                 showToast('Farbschema auf Dark Mode gewechselt', 'success');
             } else {

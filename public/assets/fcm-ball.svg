@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="168" height="97" viewBox="0 0 168 97" fill="none">
+  <!-- generic football panel lines (hexagon tiling), used very faintly behind the blue-white theme -->
+  <g stroke="#ffffff" stroke-width="1.2" stroke-linejoin="round" opacity=".07">
+    <path d="M0 48.5 L14 24.25 H42 L56 48.5 L42 72.75 H14 Z"/>
+    <path d="M84 0 L98 24.25 H126 L140 0"/>
+    <path d="M84 97 L98 72.75 H126 L140 97"/>
+    <path d="M56 48.5 H84 L98 24.25 M84 48.5 L98 72.75"/>
+    <path d="M140 0 L154 24.25 H168 M140 97 L154 72.75 H168"/>
+    <path d="M126 24.25 L140 48.5 L126 72.75 M140 48.5 H168"/>
+    <path d="M14 24.25 L0 0 M14 72.75 L0 97 M42 24.25 L56 0 M42 72.75 L56 97"/>
+  </g>
+</svg>

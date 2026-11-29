@@ -9853,3 +9853,156 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
     radial-gradient(520px 260px at 8% 100%, rgba(255, 46, 151, 0.35), transparent 70%);
 }
 
+
+/* =====================================================================
+   BLAU-WEISS ⚽💙 — Fan-Design passend zur blau-weißen Bahn (Suchleiste: Codewort).
+   Baut auf dem Dark-Theme auf (#app: theme-dark + theme-fcm).
+   Nachtblau mit Flutlicht, ganz feines Ballmuster, die Bahn im Kopfbereich,
+   kräftige kursive Versalien wie die Schrift auf der Bahn, Weiß als zweite Vereinsfarbe.
+   ===================================================================== */
+#app.theme-fcm {
+  --fcm-blue: #1f5bd6;
+  --fcm-blue-2: #2f6ff0;
+  --fcm-navy: #0a1d4a;
+  --fcm-ink: #06122e;
+  --fcm-sky: #8ec5ff;
+  --primary: #2f6ff0;
+  --primary-rgb: 47, 111, 240;
+  --primary-hover: #4a84ff;
+  --primary-light: #8ec5ff;
+  --secondary: #ffffff;
+  --accent: #8ec5ff;
+  --bg-base: #050f27;
+  --app-bg: radial-gradient(700px 420px at 8% -6%, rgba(220, 235, 255, 0.22), transparent 62%),
+            radial-gradient(700px 420px at 92% -6%, rgba(220, 235, 255, 0.22), transparent 62%),
+            url('assets/fcm-ball.svg') 0 0 / 168px 97px repeat,
+            linear-gradient(180deg, #0c2463 0%, #081a49 38%, #050f2c 100%);
+  --bg-primary: #081a45;
+  --card-bg: rgba(10, 28, 72, 0.78);
+  --card-bg-hover: rgba(14, 38, 95, 0.88);
+  --card-solid: #0b2058;
+  --card-border: rgba(142, 197, 255, 0.18);
+  --card-border-hover: rgba(255, 255, 255, 0.55);
+  --text-primary: #f5f8ff;
+  --text-secondary: #bcd0f2;
+  --text-muted: #7f97c4;
+  --surface: rgba(142, 197, 255, 0.08);
+  --surface-hover: rgba(142, 197, 255, 0.15);
+  --input-bg: rgba(4, 14, 40, 0.70);
+  --header-bg: linear-gradient(90deg, rgba(8, 24, 66, 0.96), rgba(16, 52, 140, 0.96));
+  --hero-bg: linear-gradient(90deg, rgba(6, 18, 46, 0.92) 0%, rgba(6, 18, 46, 0.70) 38%, rgba(6, 18, 46, 0.10) 75%),
+             url('assets/fcm_bg.jpg') 62% 50% / cover no-repeat;
+  --nav-bg: rgba(6, 18, 46, 0.94);
+  --ring: rgba(142, 197, 255, 0.35);
+  --shadow-md: 0 16px 36px -16px rgba(0, 0, 0, 0.7);
+}
+
+/* header: blue band with a white pin stripe, like the band on the tram */
+#app.theme-fcm .app-header { border-bottom: 0; box-shadow: 0 1px 0 rgba(255, 255, 255, .9), 0 4px 0 #1f5bd6, 0 14px 30px rgba(0, 0, 0, .35); }
+#app.theme-fcm .logo-text { font-style: italic; font-weight: 900; letter-spacing: .01em; color: #fff; }
+#app.theme-fcm .logo-text::after {
+  content: 'BLAU-WEISS'; display: inline-block; margin-left: 10px; padding: 2px 8px; vertical-align: 2px;
+  font-size: .58em; font-weight: 900; font-style: italic; letter-spacing: .08em; color: #0a1d4a; background: #fff; border-radius: 4px;
+  box-shadow: 3px 3px 0 #1f5bd6;
+}
+#app.theme-fcm .logo-mark { background: #fff; color: #1f5bd6; }
+#app.theme-fcm .header-nav { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .14); }
+#app.theme-fcm .nav-link.active { background: #fff; color: #0a1d4a; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+#app.theme-fcm .nav-link.active .ico { color: #1f5bd6; }
+
+/* hero: the blue-white tram on the right, text in big italic capitals on the left */
+#app.theme-fcm .hero-container {
+  background: var(--hero-bg);
+  border: 0;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .12), 0 0 0 4px rgba(31, 91, 214, .35), 0 30px 70px -26px rgba(0, 0, 0, .9);
+  overflow: hidden;
+}
+#app.theme-fcm .hero-container::before,
+#app.theme-fcm .hero-container::after { display: none; }
+#app.theme-fcm .hero-eyebrow {
+  display: inline-block; background: #fff; color: #0a1d4a; padding: 3px 10px; border-radius: 4px;
+  font-weight: 900; font-style: italic; letter-spacing: .06em; box-shadow: 3px 3px 0 #1f5bd6;
+}
+#app.theme-fcm .hero-title {
+  font-family: 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif;
+  font-stretch: condensed; font-style: italic; font-weight: 900; text-transform: uppercase; letter-spacing: .01em;
+  text-shadow: 0 3px 0 #1f5bd6, 0 10px 30px rgba(0, 0, 0, .45);
+}
+#app.theme-fcm .hero-sub { color: #dbe7ff; }
+#app.theme-fcm .search-widget-card.glass-card {
+  background: rgba(6, 18, 46, 0.78) !important; border: 1px solid rgba(255, 255, 255, .18);
+  backdrop-filter: blur(10px) saturate(1.2); -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  box-shadow: 0 24px 50px -20px rgba(0, 0, 0, .8);
+}
+
+/* section titles: italic capitals with a blue-white bar */
+#app.theme-fcm .tab-content h2:not(.board-title):not(.modal-title),
+#app.theme-fcm .news-header-title,
+#app.theme-fcm .line-stats .st-head h2 {
+  font-style: italic; font-weight: 900; text-transform: uppercase; letter-spacing: .02em;
+  padding-left: 14px; border-left: 0;
+  background: linear-gradient(#fff, #fff) 0 12% / 4px 76% no-repeat, linear-gradient(#1f5bd6, #1f5bd6) 6px 12% / 3px 76% no-repeat;
+}
+
+/* cards */
+#app.theme-fcm .glass-card,
+#app.theme-fcm .home-card,
+#app.theme-fcm .departure-card,
+#app.theme-fcm .connection-card,
+#app.theme-fcm .news-card,
+#app.theme-fcm .ticket-card { backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+#app.theme-fcm .home-card,
+#app.theme-fcm .departure-card,
+#app.theme-fcm .connection-card { box-shadow: inset 4px 0 0 #1f5bd6, inset 6px 0 0 rgba(255, 255, 255, .85), var(--shadow-md); }
+#app.theme-fcm .home-card:hover,
+#app.theme-fcm .departure-card:hover,
+#app.theme-fcm .connection-card:hover { box-shadow: inset 4px 0 0 #fff, inset 6px 0 0 #1f5bd6, 0 0 0 1px rgba(255, 255, 255, .35), 0 20px 40px -18px rgba(31, 91, 214, .55); }
+#app.theme-fcm .home-card-icon { background: #fff !important; color: #1f5bd6; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
+#app.theme-fcm .home-card-icon .ico { color: #1f5bd6; }
+
+/* buttons & controls */
+#app.theme-fcm .submit-btn {
+  background: linear-gradient(110deg, #1f5bd6, #2f6ff0); border: 0; font-style: italic; font-weight: 900; letter-spacing: .03em; text-transform: uppercase;
+  box-shadow: inset 0 -3px 0 rgba(255, 255, 255, .85), 0 12px 26px -10px rgba(47, 111, 240, .7);
+}
+#app.theme-fcm .submit-btn:hover { filter: brightness(1.08); }
+#app.theme-fcm .filter-pill.active,
+#app.theme-fcm .alert-chip-btn.active { background: #fff; border-color: #fff; color: #0a1d4a; }
+#app.theme-fcm .tab-nav-mobile { border-top: 3px solid #1f5bd6; }
+#app.theme-fcm .tab-nav-mobile .tab-btn.active { background: #fff; color: #0a1d4a; }
+#app.theme-fcm .widget-input:focus,
+#app.theme-fcm .alerts-search-input:focus { border-color: #fff; box-shadow: 0 0 0 4px rgba(142, 197, 255, .22); }
+#app.theme-fcm .departure-countdown,
+#app.theme-fcm .clock-time { color: #ffffff; text-shadow: 0 0 18px rgba(142, 197, 255, .65); }
+#app.theme-fcm ::selection { background: #fff; color: #0a1d4a; }
+
+/* ---- the transition: floodlights, claim, the blue-white tram drives right → left ---- */
+.fcm-stage { position: fixed; inset: 0; z-index: 9000; pointer-events: none; overflow: hidden; }
+.fcm-curtain { position: absolute; inset: 0; background: radial-gradient(120% 90% at 50% 20%, #0f2b70 0%, #061334 60%, #030a1d 100%); opacity: 0; transition: opacity .4s ease; }
+.fcm-stage.on .fcm-curtain { opacity: .98; }
+.fcm-stage.done .fcm-curtain { opacity: 0; }
+.fcm-beam { position: absolute; top: -20%; width: 46vw; height: 140%; opacity: 0;
+  background: linear-gradient(180deg, rgba(235, 244, 255, .55), rgba(235, 244, 255, 0) 70%); filter: blur(6px); }
+.fcm-beam.l { left: -8vw; transform-origin: 0 0; transform: rotate(-28deg); clip-path: polygon(0 0, 22% 0, 100% 100%, 40% 100%); }
+.fcm-beam.r { right: -8vw; transform-origin: 100% 0; transform: rotate(28deg); clip-path: polygon(78% 0, 100% 0, 60% 100%, 0 100%); }
+.fcm-stage.on .fcm-beam { animation: fcm-flood .5s steps(2) .15s 2 forwards; }
+@keyframes fcm-flood { 0% { opacity: 0; } 100% { opacity: 1; } }
+.fcm-claim { position: absolute; left: 50%; top: 30%; transform: translate(-50%, -50%); text-align: center; color: #fff; width: min(92vw, 900px);
+  font-family: 'Barlow Condensed', 'Roboto Condensed', 'Arial Narrow', 'Helvetica Neue', Arial, sans-serif; font-stretch: condensed; font-style: italic; text-transform: uppercase; }
+.fcm-claim span, .fcm-claim b { display: block; opacity: 0; transform: translateY(18px); transition: opacity .45s ease, transform .45s cubic-bezier(.2, 1.3, .4, 1); }
+.fcm-claim span { font-size: clamp(1.6rem, 5vw, 3.2rem); font-weight: 800; color: #cfe3ff; transition-delay: .45s; }
+.fcm-claim b { font-size: clamp(2.2rem, 8vw, 5.6rem); font-weight: 900; line-height: .95; text-shadow: 0 4px 0 #1f5bd6, 0 0 40px rgba(142, 197, 255, .6); transition-delay: .85s; }
+.fcm-stage.on .fcm-claim span, .fcm-stage.on .fcm-claim b { opacity: 1; transform: none; }
+.fcm-stage.drive .fcm-claim { opacity: 0; transition: opacity .35s ease .15s; }
+.fcm-wipe { position: absolute; top: 0; bottom: 0; left: 0; width: max(55vw, 420px); transform: translate3d(110vw, 0, 0); will-change: transform;
+  background: repeating-linear-gradient(115deg, #ffffff 0 34px, #1f5bd6 34px 68px);
+  -webkit-mask: linear-gradient(90deg, #000 0, #000 70%, transparent 100%); mask: linear-gradient(90deg, #000 0, #000 70%, transparent 100%);
+  box-shadow: -30px 0 60px rgba(0, 0, 0, .35); }
+@media (prefers-reduced-motion: reduce) {
+  .fcm-wipe, .fcm-beam { display: none; }
+}
+@media (max-width: 760px) {
+  #app.theme-fcm .logo-text::after { display: none; }
+  #app.theme-fcm { --hero-bg: linear-gradient(180deg, rgba(6, 18, 46, 0.35) 0%, rgba(6, 18, 46, 0.82) 45%, rgba(6, 18, 46, 0.92) 100%),
+                             url('assets/fcm_bg.jpg') 30% 0 / auto 260px no-repeat, #0a1d4a; }
+}
