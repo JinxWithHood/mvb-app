@@ -109,6 +109,7 @@
 
     function palette() {
         if (theme === 'jinx') return { casing: '#0e0818', rail: '#4a3d63', stop: '#1f2937', asphalt: '#2a2140', mark: '#ff9bd0' };
+        if (theme === 'wings') return { casing: '#07060c', rail: '#1f8a4c', stop: '#0b0a10', asphalt: '#2a2238', mark: '#f0abfc' };
         if (theme === 'dark') return { casing: '#1a2023', rail: '#56616b', stop: '#0f1416', asphalt: '#3a4249', mark: '#e8edf0' };
         return { casing: '#ffffff', rail: '#4b5260', stop: '#1f2937', asphalt: '#5d666e', mark: '#ffffff' };
     }

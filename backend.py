@@ -3651,7 +3651,30 @@ def _push_encrypt(payload, p256dh, auth):
 
 # Per-device skin: only devices that have it switched on get the skinned notifications.
 PUSH_SKINS = {'wings'}
-_WINGS_SAYS = ['Psst … da ist was passiert.', 'Hab da was für dich …', 'Na sowas – eine neue Störung.']
+_WINGS_SAYS = {
+    'morning': ['Guten Morgen … leider mit Planänderung.', 'Kaffee hast du? Gut. Du wirst ihn brauchen.', 'Noch müde? Die Bahn auch, scheint\'s.'],
+    'day': ['Psst … da ist was passiert.', 'Hab da was für dich …', 'Na sowas – eine neue Störung.', 'Ich hab für dich hingeschaut.'],
+    'evening': ['Feierabend? Nicht ganz so schnell …', 'Bevor du heimfährst – schau mal.', 'Ich halt dir den Rücken frei. Hier:'],
+    'night': ['Noch wach? Dann solltest du das wissen.', 'Im Dunkeln sehe ich alles. Auch das hier.', 'Die letzte Bahn wartet nicht auf dich – lies schnell.'],
+    'critical': ['Oh oh … das wird ungemütlich.', 'Achtung – das ist ernst.', 'Plan B, jetzt sofort.'],
+    'cancel': ['Die fällt aus. Ich bring dich trotzdem nach Hause.', 'Ausfall. Wir finden einen anderen Weg.'],
+    'detour': ['Umweg gefällig? Hast du jetzt eh.', 'Andere Strecke, gleiches Ziel.'],
+}
+
+
+def _wings_say(msg):
+    text = f"{msg.get('title') or ''} {msg.get('body') or ''}".lower()
+    h = datetime.datetime.now(local_tz).hour
+    pools = []
+    if msg.get('critical') or msg.get('requireInteraction'):
+        pools.append('critical')
+    if re.search(r'ausfall|fällt aus|fallen aus|entfällt', text):
+        pools.append('cancel')
+    if re.search(r'umleit|umgeleitet', text):
+        pools.append('detour')
+    pools.append('night' if h >= 22 or h < 5 else 'morning' if h < 10 else 'day' if h < 17 else 'evening')
+    pool = _WINGS_SAYS[pools[0] if random.random() < 0.7 else pools[-1]]
+    return random.choice(pool)
 
 
 def _clean_skin(value):
@@ -3673,7 +3696,7 @@ def _skin_message(sub, message):
         title = msg.get('title') or 'Magdeburg Mobil'
         if kind == 'disruption':
             msg['title'] = f"🖤 {title}"
-            msg['body'] = f"{random.choice(_WINGS_SAYS)}\n{msg.get('body') or ''}".strip()
+            msg['body'] = f"{_wings_say(message)}\n{msg.get('body') or ''}".strip()
         elif kind == 'reminder':
             msg['title'] = f"🖤 {title}"
             msg['body'] = f"{msg.get('body') or ''}\nLass mich nicht warten …".strip()

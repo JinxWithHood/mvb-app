@@ -400,7 +400,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (jinxCanvas) jinxCanvas.style.display = 'none';
         }
 
-        if (window.LiveMap) window.LiveMap.setTheme(onDark ? 'dark' : theme);
+        if (window.LiveMap) window.LiveMap.setTheme(theme === 'wings' ? 'wings' : (onDark ? 'dark' : theme));
 
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) metaTheme.setAttribute('content', THEME_META_COLORS[theme]);
@@ -480,16 +480,41 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // ---- Wings: new disruptions are announced by the girl herself (instead of the plain toast) ----
     const WINGS_LINES = {
-        normal: ['Psst … da ist was passiert.', 'Na sowas – eine neue Störung.', 'Hab da was für dich …', 'Kleine Planänderung für dich.'],
-        critical: ['Oh oh … das wird ungemütlich.', 'Achtung – das ist ernst.', 'Das gefällt mir gar nicht …'],
-        done: ['Entwarnung – läuft wieder.'],
+        morning: ['Guten Morgen … leider mit Planänderung.', 'Kaffee hast du? Gut. Du wirst ihn brauchen.', 'Frühaufsteher, hm? Dann weißt du es als Erste(r).', 'Noch müde? Die Bahn auch, scheint\'s.'],
+        day: ['Psst … da ist was passiert.', 'Hab da was für dich …', 'Na sowas – eine neue Störung.', 'Kleine Planänderung für dich.', 'Ich hab für dich hingeschaut.', 'Lies das besser, bevor du losgehst.'],
+        evening: ['Feierabend? Nicht ganz so schnell …', 'Bevor du heimfährst – schau mal.', 'Die Stadt wird ruhig. Die Störungen nicht.', 'Ich halt dir den Rücken frei. Hier:'],
+        night: ['Die Nacht ist lang … und das hier kam gerade rein.', 'Noch wach? Dann solltest du das wissen.', 'Im Dunkeln sehe ich alles. Auch das hier.', 'Pssst. Nicht erschrecken.', 'Die letzte Bahn wartet nicht auf dich – lies schnell.'],
+        critical: ['Oh oh … das wird ungemütlich.', 'Achtung – das ist ernst.', 'Das gefällt mir gar nicht …', 'Plan B, jetzt sofort.', 'Halt dich fest.'],
+        cancel: ['Die fällt aus. Ich bring dich trotzdem nach Hause.', 'Ausfall. Wir finden einen anderen Weg.', 'Die kommt nicht. Aber ich bin ja da.'],
+        detour: ['Umweg gefällig? Hast du jetzt eh.', 'Die nehmen heute die scenic route.', 'Andere Strecke, gleiches Ziel.'],
+        construction: ['Baustelle. Mal wieder.', 'Die bauen. Du fährst drumherum.'],
+        accident: ['Da ist was passiert … pass auf dich auf.', 'Ein Unfall. Bitte vorsichtig heute.'],
     };
+    function wingsLine(alert) {
+        const t = `${alert.title || ''} ${alert.desc || alert.description || ''}`.toLowerCase();
+        const h = new Date().getHours();
+        const pools = [];
+        if (alert.critical) pools.push('critical');
+        if (/ausfall|fällt aus|fallen aus|entfällt|entfallen/.test(t)) pools.push('cancel');
+        if (/unfall|kollision/.test(t)) pools.push('accident');
+        if (/umleit|umgeleitet/.test(t)) pools.push('detour');
+        if (/bauarbeit|baustelle|gleisbau/.test(t)) pools.push('construction');
+        pools.push(h >= 22 || h < 5 ? 'night' : h < 10 ? 'morning' : h < 17 ? 'day' : 'evening');
+        // mostly the most fitting pool, sometimes the time of day – so it doesn't get old
+        const pick = Math.random() < 0.7 ? pools[0] : pools[pools.length - 1];
+        const pool = WINGS_LINES[pick];
+        let last = '';
+        try { last = sessionStorage.getItem('wings_last_line') || ''; } catch (e) {}
+        let said = pool[Math.floor(Math.random() * pool.length)];
+        if (said === last && pool.length > 1) said = pool[(pool.indexOf(said) + 1) % pool.length];
+        try { sessionStorage.setItem('wings_last_line', said); } catch (e) {}
+        return said;
+    }
     function wingsAlert(alert, count) {
         if (!alert) return;
         document.querySelectorAll('.wings-alert').forEach((x) => x.remove());
         const crit = !!alert.critical;
-        const pool = WINGS_LINES[crit ? 'critical' : 'normal'];
-        const said = pool[Math.floor(Math.random() * pool.length)];
+        const said = wingsLine(alert);
         const lines = (alert.lines || []).slice(0, 6).map((l) => `<span class="wa-line">${escapeHtml(String(l).replace(/^Linie\s*/i, ''))}</span>`).join('');
         const more = count > 1 ? `<small class="wa-more">+ ${count - 1} weitere</small>` : '';
         const box = document.createElement('div');
@@ -3949,7 +3974,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 openJourneyMobileModal(dep);
             }
         });
-        window.LiveMap.setTheme(currentTheme);
+        window.LiveMap.setTheme(currentTheme === 'wings' ? 'wings' : (['fif', 'fcm'].includes(currentTheme) ? 'dark' : currentTheme));
     }
 
     // Initial view: Home, or the tab requested via ?tab= (push notifications, app shortcuts)
