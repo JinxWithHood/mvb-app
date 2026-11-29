@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=14.1">
+  <link rel="stylesheet" href="styles.css?v=14.2">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -98,11 +98,31 @@
         </div>
       </div>
 
+      <div class="boot-alt" id="bootAlt" aria-hidden="true"></div>
       <div class="loading-status-text" id="loadingStatusText">Verbindung zum Server wird aufgebaut...</div>
       <div class="boot-dots" aria-hidden="true"><i></i><i></i><i></i></div>
       <div class="loading-sub-text">Das Laden kann beim ersten Start nach Inaktivität kurz dauern.</div>
     </div>
   </div>
+
+  <script>
+    /* Startanimation passend zum Secret-Design (Jinx, JinxWithWings, FiF, Blau-Weiß) */
+    (function () {
+      var t = ''; try { t = localStorage.getItem('theme') || ''; } catch (e) {}
+      var scenes = {
+        jinx: '<div class="ba-wall"></div><div class="ba-fuse"><i class="ba-spark"></i></div><div class="ba-bomb">💣</div><div class="ba-tag">gleich knallt\'s …</div>',
+        wings: '<div class="ba-wings-img"></div>' + new Array(7).join('<i class="ba-feather"></i>') + '<div class="ba-line"></div>',
+        fif: '<div class="ba-signal"><i></i><i></i><i class="go"></i></div><div class="ba-track"><img src="assets/tram_mvb.png" alt=""></div>',
+        fcm: '<i class="ba-flood l"></i><i class="ba-flood r"></i><div class="ba-claim">Steig ein, …</div><div class="ba-stripes"></div>'
+      };
+      var colors = { jinx: '#10081e', wings: '#07060c', fif: '#04382f', fcm: '#0a1d4a' };
+      if (!scenes[t]) return;
+      document.documentElement.setAttribute('data-boot', t);
+      var alt = document.getElementById('bootAlt');
+      if (alt) alt.innerHTML = scenes[t];
+      var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', colors[t]);
+    })();
+  </script>
 
   <!-- Brand mark (reused) -->
   <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
