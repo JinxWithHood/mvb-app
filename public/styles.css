@@ -9729,7 +9729,7 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 
 
 /* =====================================================================
-   JinxWithWings 🖤 — eigenes Farbschema über die Suchleiste ("JinxWithWings").
+   Wings 🖤 — eigenes Farbschema über die Suchleiste.
    Baut auf dem Dark-Theme auf (#app: theme-dark + theme-wings): das Bild bleibt sichtbar,
    schwarzes Glas, violette Augen-Glows, grünes Bahnlicht, fallende Federn.
    ===================================================================== */
@@ -9867,7 +9867,7 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 }
 
 
-/* Bild-Themes (Jinx, JinxWithWings): auf der Startseite bleibt oben eine Bühne frei,
+/* Bild-Themes (Jinx, Wings): auf der Startseite bleibt oben eine Bühne frei,
    damit das Bild (fester Hintergrund, eine durchgehende Ebene) richtig zu sehen ist –
    Titel und Suche rücken darunter. */
 /* no extra space above the hero any more – normal layout, the picture shows through the hero */
@@ -10064,7 +10064,7 @@ html[data-boot="jinx"] .ba-bomb { position: absolute; right: 10%; top: 58px; fon
 @keyframes ba-pulse { 50% { transform: scale(1.12) rotate(-6deg); } }
 html[data-boot="jinx"] .ba-tag { position: absolute; left: 8%; top: 22px; font-weight: 900; font-style: italic; color: #f9f871; transform: rotate(-4deg); text-shadow: 2px 2px 0 #ff2e97; }
 
-/* JinxWithWings: the picture, falling feathers, a thin violet line */
+/* Wings: the picture, falling feathers, a thin violet line */
 html[data-boot="wings"] { --boot-accent: #e879f9; }
 html[data-boot="wings"] .loading-overlay { background: #050409; }
 html[data-boot="wings"] .loading-logo-title { font-family: Georgia, 'Times New Roman', serif; color: #fff; text-shadow: 0 0 22px rgba(217, 70, 239, .8); }

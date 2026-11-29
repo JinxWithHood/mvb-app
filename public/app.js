@@ -403,7 +403,7 @@ document.addEventListener('DOMContentLoaded', () => {
         try { localStorage.setItem('theme', theme); } catch (e) {}
     }
 
-    // ---- JinxWithWings: falling feathers while the theme is on ----
+    // ---- Wings: falling feathers while the theme is on ----
     let featherBox = null;
     const FEATHER_SVG = '<svg viewBox="0 0 24 60" aria-hidden="true"><path d="M12 58c0-14 1-30 2-44C15 8 19 3 22 2c-1 6-1 12-3 18-2 7-5 13-7 20 1-8 0-15-2-21C8 13 5 8 3 4c3 1 6 5 8 10" fill="currentColor"/><path d="M12 58V12" stroke="rgba(255,255,255,.25)" stroke-width=".8" fill="none"/></svg>';
     function wingsFeathers(on) {
@@ -427,7 +427,7 @@ document.addEventListener('DOMContentLoaded', () => {
         document.body.appendChild(featherBox);
     }
 
-    // ---- JinxWithWings intro: darkness & fog → violet eyes open → lightning, the wings spread
+    // ---- Wings intro: darkness & fog → violet eyes open → lightning, the wings spread
     //      (the picture opens from the centre) with a feather storm → title → fades into the theme ----
     function triggerWings() {
         if (document.querySelector('.wings-reveal')) return;
@@ -452,18 +452,18 @@ document.addEventListener('DOMContentLoaded', () => {
                 + `--r:${Math.round(Math.random() * 900 - 450)}deg;--d:${(Math.random() * 0.5).toFixed(2)}s;--s:${(near ? 1.6 + Math.random() : 0.6 + Math.random() * 0.7).toFixed(2)};`
                 + `left:${cx.toFixed(0)}px;top:${cy.toFixed(0)}px">${FEATHER_SVG}</span>`;
         }
-        const title = 'JinxWithWings'.split('').map((c, i) => `<span style="--i:${i}">${c}</span>`).join('');
+        const title = 'Die Nacht gehört dir'.split('').map((c, i) => (c === ' ' ? ' ' : `<span style="--i:${i}">${c}</span>`)).join('');
         const reveal = document.createElement('div');
         reveal.className = 'wings-reveal';
         reveal.setAttribute('role', 'dialog');
-        reveal.setAttribute('aria-label', 'JinxWithWings');
+        reveal.setAttribute('aria-label', 'Neues Design');
         reveal.innerHTML = `
             <div class="wr-fog a"></div><div class="wr-fog b"></div>
             <div class="wr-img" style="--cx:${cx.toFixed(0)}px;--cy:${cy.toFixed(0)}px;--p0:${poly(0.01)};--p1:${poly(big)};background-size:${(IW * sc).toFixed(0)}px auto;background-position:${x0.toFixed(0)}px 0"></div>
             <i class="wr-eye" style="${eye(645, 342)}"></i><i class="wr-eye" style="${eye(740, 342)}"></i>
             <div class="wr-flash"></div>
             <div class="wr-feathers">${feathers}</div>
-            <div class="wr-title"><b>${title}</b><small>Die Nacht gehört dir</small></div>
+            <div class="wr-title"><b>${title}</b></div>
             <div class="wr-skip">Antippen zum Überspringen</div>`;
         document.body.appendChild(reveal);
         const timers = [];
@@ -476,7 +476,7 @@ document.addEventListener('DOMContentLoaded', () => {
             applyTheme('wings');
             reveal.classList.add('st-eyes', 'st-open', 'st-title', 'out');
             setTimeout(() => reveal.remove(), 1300);
-            showToast('🖤 JinxWithWings aktiviert 🖤', 'success');
+            showToast('🖤 Neues Design aktiviert 🖤', 'success');
         };
         requestAnimationFrame(() => requestAnimationFrame(() => reveal.classList.add('on')));
         at(500, () => reveal.classList.add('st-eyes'));                       // the eyes light up in the dark
