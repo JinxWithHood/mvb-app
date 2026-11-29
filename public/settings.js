@@ -91,7 +91,7 @@
 
     function currentTheme() {
         const t = (document.body.getAttribute('data-theme') || '').toLowerCase();
-        return t === 'jinx' ? 'jinx' : (t === 'dark' ? 'dark' : 'light');
+        return ['jinx', 'fif', 'wings'].includes(t) ? t : (t === 'dark' ? 'dark' : 'light');
     }
 
     function seasonOn() {

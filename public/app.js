@@ -369,14 +369,16 @@ document.addEventListener('DOMContentLoaded', () => {
         drawParticles();
     }
 
-    const THEME_META_COLORS = { light: '#018e4a', dark: '#041c10', jinx: '#10081e' };
+    const THEME_META_COLORS = { light: '#018e4a', dark: '#041c10', jinx: '#10081e', fif: '#04382f', wings: '#07060c' };
     const themeIconSvg = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
 
     function applyTheme(theme) {
-        if (!['light', 'dark', 'jinx'].includes(theme)) theme = 'light';
+        if (!['light', 'dark', 'jinx', 'fif', 'wings'].includes(theme)) theme = 'light';
         currentTheme = theme;
-        appContainer.classList.remove('theme-light', 'theme-dark', 'theme-jinx');
+        appContainer.classList.remove('theme-light', 'theme-dark', 'theme-jinx', 'theme-fif', 'theme-wings');
         appContainer.classList.add(`theme-${theme}`);
+        if (theme === 'fif' || theme === 'wings') appContainer.classList.add('theme-dark');   // both build on the dark theme
+        wingsFeathers(theme === 'wings');
         document.body.setAttribute('data-theme', theme);
 
         if (theme === 'light') {
@@ -388,13 +390,71 @@ document.addEventListener('DOMContentLoaded', () => {
         } else if (theme === 'jinx') {
             if (themeToggleBtn) themeToggleBtn.textContent = '💣';
             initJinxParticleCanvas();
+        } else if (theme === 'fif' || theme === 'wings') {
+            if (themeToggleBtn) themeToggleBtn.textContent = theme === 'fif' ? '🚋' : '🖤';
+            if (jinxCanvas) jinxCanvas.style.display = 'none';
         }
 
-        if (window.LiveMap) window.LiveMap.setTheme(theme);
+        if (window.LiveMap) window.LiveMap.setTheme(theme === 'fif' || theme === 'wings' ? 'dark' : theme);
 
         const metaTheme = document.querySelector('meta[name="theme-color"]');
         if (metaTheme) metaTheme.setAttribute('content', THEME_META_COLORS[theme]);
         try { localStorage.setItem('theme', theme); } catch (e) {}
+    }
+
+    // ---- JinxWithWings: falling feathers while the theme is on ----
+    let featherBox = null;
+    const FEATHER_SVG = '<svg viewBox="0 0 24 60" aria-hidden="true"><path d="M12 58c0-14 1-30 2-44C15 8 19 3 22 2c-1 6-1 12-3 18-2 7-5 13-7 20 1-8 0-15-2-21C8 13 5 8 3 4c3 1 6 5 8 10" fill="currentColor"/><path d="M12 58V12" stroke="rgba(255,255,255,.25)" stroke-width=".8" fill="none"/></svg>';
+    function wingsFeathers(on) {
+        const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!on || reduced) { if (featherBox) { featherBox.remove(); featherBox = null; } return; }
+        if (featherBox) return;
+        featherBox = document.createElement('div');
+        featherBox.className = 'wings-feathers';
+        featherBox.setAttribute('aria-hidden', 'true');
+        for (let i = 0; i < 9; i++) {
+            const f = document.createElement('span');
+            f.className = 'wf';
+            f.innerHTML = FEATHER_SVG;
+            f.style.left = `${Math.round(Math.random() * 100)}%`;
+            f.style.animationDuration = `${14 + Math.random() * 12}s`;
+            f.style.animationDelay = `${-Math.random() * 20}s`;
+            f.style.setProperty('--s', (0.6 + Math.random() * 0.8).toFixed(2));
+            f.style.setProperty('--sway', `${Math.round(30 + Math.random() * 60)}px`);
+            featherBox.appendChild(f);
+        }
+        document.body.appendChild(featherBox);
+    }
+
+    function triggerWings() {
+        if (document.querySelector('.wings-reveal')) return;
+        try { localStorage.setItem('wings_unlocked', 'true'); } catch (e) {}
+        if ('vibrate' in navigator) { try { navigator.vibrate([40, 60, 40, 60, 220]); } catch (e) {} }
+        const reveal = document.createElement('div');
+        reveal.className = 'wings-reveal';
+        reveal.setAttribute('role', 'dialog');
+        reveal.setAttribute('aria-label', 'JinxWithWings');
+        let burst = '';
+        for (let i = 0; i < 26; i++) {
+            const a = (i / 26) * Math.PI * 2 + Math.random() * 0.3;
+            const d = 38 + Math.random() * 30;
+            burst += `<span class="wb" style="--x:${(Math.cos(a) * d).toFixed(1)}vmax;--y:${(Math.sin(a) * d * 0.7).toFixed(1)}vmax;--r:${Math.round(Math.random() * 720 - 360)}deg;--d:${(Math.random() * 0.35).toFixed(2)}s">${FEATHER_SVG}</span>`;
+        }
+        reveal.innerHTML = `<div class="wings-img"></div><div class="wings-burst">${burst}</div>
+            <div class="wings-title"><b>JinxWithWings</b><small>Antippen zum Weiterfliegen</small></div>`;
+        document.body.appendChild(reveal);
+        requestAnimationFrame(() => requestAnimationFrame(() => reveal.classList.add('on')));
+        let done = false;
+        const finish = () => {
+            if (done) return;
+            done = true;
+            applyTheme('wings');
+            reveal.classList.add('out');
+            setTimeout(() => reveal.remove(), 1200);
+            showToast('🖤 JinxWithWings aktiviert 🖤', 'success');
+        };
+        reveal.addEventListener('click', finish);
+        setTimeout(finish, 5200);
     }
 
     function triggerJinxExplosion() {
@@ -455,7 +515,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (themeToggleBtn) {
         themeToggleBtn.addEventListener('click', () => {
-            if (currentTheme === 'jinx') {
+            if (currentTheme === 'jinx' || currentTheme === 'fif' || currentTheme === 'wings') {
                 applyTheme('dark');
                 showToast('Farbschema auf Dark Mode gewechselt', 'success');
             } else {
@@ -469,6 +529,8 @@ document.addEventListener('DOMContentLoaded', () => {
     // Secret: typed into the search bar (Haltestelle / Ziel). The word is only stored as a SHA-256 hash.
     const JINX_HASH = '0b7776fd79681bba58133b9ddd475863970487efd8bd4069f79ca3be0f79bb43';
     const JINX_LEN = 23;
+    const WINGS_HASH = '076d4175e09536d292685a81fe2e73698fc640ad587abb8c0aa1532097cefd80';
+    const WINGS_LEN = 13;
     async function sha256Hex(text) {
         if (!window.crypto || !crypto.subtle) return '';
         const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -478,11 +540,14 @@ document.addEventListener('DOMContentLoaded', () => {
         const t = e.target;
         if (!t || t.tagName !== 'INPUT' || !t.closest('#unifiedSearchWidget')) return;
         const clean = (t.value || '').toLowerCase().replace(/[\s\-_]/g, '');
-        if (clean.length < JINX_LEN || (await sha256Hex(clean.slice(-JINX_LEN))) !== JINX_HASH) return;
+        let hit = null;
+        if (clean.length >= JINX_LEN && (await sha256Hex(clean.slice(-JINX_LEN))) === JINX_HASH) hit = triggerJinxExplosion;
+        else if (clean.length >= WINGS_LEN && (await sha256Hex(clean.slice(-WINGS_LEN))) === WINGS_HASH) hit = triggerWings;
+        if (!hit) return;
         t.value = '';
         t.dispatchEvent(new Event('input', { bubbles: true }));
         t.blur();
-        triggerJinxExplosion();
+        hit();
     });
 
     applyTheme(currentTheme);

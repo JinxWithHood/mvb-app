@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="360" height="360" viewBox="0 0 360 360" fill="none" stroke-linecap="round" stroke-linejoin="round">
   <!-- generic spray-paint doodles, tiled behind the Jinx theme -->
-  <g stroke="#ff2e97" stroke-width="3" opacity=".32">
+  <g stroke="#ff2e97" stroke-width="3" opacity=".16">
     <!-- bomb -->
     <circle cx="58" cy="70" r="20"/>
     <path d="M70 54l8-9"/>
@@ -14,7 +14,7 @@
     <path d="M30 300c30-20 60-20 92-4"/>
     <path d="M112 284l12 12-16 6"/>
   </g>
-  <g stroke="#22e4ff" stroke-width="3" opacity=".28">
+  <g stroke="#22e4ff" stroke-width="3" opacity=".14">
     <!-- star -->
     <path d="M150 150l7 16 17 2-13 11 4 17-15-9-15 9 4-17-13-11 17-2z"/>
     <!-- spiral -->
@@ -24,10 +24,10 @@
     <!-- cloud puff -->
     <path d="M200 300c-14 0-16-18-2-20 2-12 22-14 26-2 12-4 22 10 12 18 4 10-10 16-18 8-6 8-20 6-18-4z"/>
   </g>
-  <g fill="#f9f871" opacity=".35">
+  <g fill="#f9f871" opacity=".25">
     <circle cx="120" cy="40" r="3"/><circle cx="132" cy="48" r="2"/><circle cx="114" cy="54" r="1.6"/>
     <circle cx="330" cy="320" r="3"/><circle cx="318" cy="332" r="2"/>
     <circle cx="250" cy="170" r="2.4"/><circle cx="90" cy="240" r="2.2"/>
   </g>
-  <text x="228" y="258" font-family="Impact, 'Arial Black', sans-serif" font-size="26" font-weight="900" fill="none" stroke="#ff2e97" stroke-width="1.6" opacity=".3" transform="rotate(-12 260 250)">BOOM!</text>
+  <text x="228" y="258" font-family="Impact, 'Arial Black', sans-serif" font-size="26" font-weight="900" fill="none" stroke="#ff2e97" stroke-width="1.6" opacity=".16" transform="rotate(-12 260 250)">BOOM!</text>
 </svg>

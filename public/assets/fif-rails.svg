@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="22" viewBox="0 0 48 22">
+  <!-- a short piece of track: two rails on sleepers, tiled horizontally -->
+  <g fill="#0b3b33" stroke="#1f6f60" stroke-width="1"><rect x="4" y="3" width="8" height="16" rx="1.5"/><rect x="28" y="3" width="8" height="16" rx="1.5"/></g>
+  <path d="M0 7h48M0 15h48" stroke="#8ee6cf" stroke-width="2.2" stroke-linecap="square"/>
+</svg>

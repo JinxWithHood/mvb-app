@@ -278,12 +278,13 @@
         at(8400, () => {
             stage.remove();
             running = false;
+            document.removeEventListener('visibilitychange', onHide);   // done: later app switches must not re-apply the theme
             if (onDone) onDone();
         });
 
         // Safety: clean everything if the tab gets hidden mid-sequence
         const onHide = () => {
-            if (!document.hidden) return;
+            if (!document.hidden || !running) return;
             timers.forEach(clearTimeout);
             clearInterval(glitchLoop);
             restoreTexts();
