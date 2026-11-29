@@ -10163,3 +10163,15 @@ html[data-boot="fcm"] .loading-logo-icon { box-shadow: 0 0 0 3px #fff; border-ra
 }
 @media (max-width: 760px) { .wings-eyes { right: 118px; } }
 @media (prefers-reduced-motion: reduce) { .wings-fog i, .wings-eyes { animation: none; } .wings-eyes { display: none; } }
+
+/* Wings: blinking (closed-eyes patch over the backdrop) + the button next to the skin button */
+.wings-blink { position: fixed; z-index: -1; pointer-events: none; background: url('assets/wings_blink.png') 0 0 / 100% 100% no-repeat;
+  opacity: 0; transition: opacity .07s ease-in; }
+.wings-blink.shut { opacity: 1; transition-duration: .05s; }
+#app.wings-night .wings-blink { filter: brightness(.74); }
+.header-blink-btn .eye-shut { display: none; }
+.header-blink-btn.off .eye-open { display: none; }
+.header-blink-btn.off .eye-shut { display: inline; }
+.header-blink-btn.off { opacity: .7; }
+#app.wings-noblink .wings-eyes { display: none; }
+#app.theme-wings .header-blink-btn { background: rgba(192, 38, 211, .14); border-color: rgba(232, 121, 249, .35); color: #f0abfc; }

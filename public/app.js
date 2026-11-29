@@ -382,6 +382,7 @@ document.addEventListener('DOMContentLoaded', () => {
         wingsFeathers(theme === 'wings');
         setFavicon(theme === 'wings' ? 'assets/wings-icon.svg' : null);
         wingsNight();
+        wingsBlink();
         document.body.setAttribute('data-theme', theme);
 
         if (theme === 'light') {
@@ -420,6 +421,67 @@ document.addEventListener('DOMContentLoaded', () => {
             l.replaceWith(n);
         });
     }
+
+    // ---- Wings: the girl in the picture blinks now and then (patch with closed eyes over the backdrop) ----
+    // the button next to the skin button switches blinking off (also the eyes in the header at night)
+    const blinkBtn = document.getElementById('blinkToggleBtn');
+    let blinkEl = null, blinkTimer = null;
+    const blinkAllowed = () => { try { return localStorage.getItem('wings_blink') !== 'off'; } catch (e) { return true; } };
+    function placeBlink() {
+        if (!blinkEl) return;
+        const IW = 1376, IH = 768, vw = window.innerWidth, vh = window.innerHeight;
+        const sc = Math.max(vw / IW, vh / IH), x0 = (vw - IW * sc) / 2;     // same as the backdrop: cover, centre top
+        Object.assign(blinkEl.style, { left: `${x0 + 562 * sc}px`, top: `${262 * sc}px`, width: `${262 * sc}px`, height: `${212 * sc}px` });
+    }
+    function blinkOnce(double) {
+        if (!blinkEl) return;
+        blinkEl.classList.add('shut');
+        setTimeout(() => {
+            if (!blinkEl) return;
+            blinkEl.classList.remove('shut');
+            if (double) setTimeout(() => blinkOnce(false), 230);
+        }, 150);
+    }
+    function scheduleBlink() {
+        clearTimeout(blinkTimer);
+        blinkTimer = setTimeout(() => {
+            if (!document.hidden) blinkOnce(Math.random() < 0.2);
+            scheduleBlink();
+        }, 3500 + Math.random() * 5500);
+    }
+    function wingsBlink() {
+        const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const isWings = currentTheme === 'wings';
+        if (blinkBtn) {
+            blinkBtn.hidden = !isWings;
+            const on = blinkAllowed();
+            blinkBtn.setAttribute('aria-pressed', String(on));
+            blinkBtn.classList.toggle('off', !on);
+            blinkBtn.title = on ? 'Blinzeln aus' : 'Blinzeln an';
+            blinkBtn.setAttribute('aria-label', blinkBtn.title);
+        }
+        appContainer.classList.toggle('wings-noblink', isWings && !blinkAllowed());
+        const want = isWings && blinkAllowed() && !reduced;
+        if (want && !blinkEl) {
+            blinkEl = document.createElement('div');
+            blinkEl.className = 'wings-blink';
+            blinkEl.setAttribute('aria-hidden', 'true');
+            appContainer.insertBefore(blinkEl, appContainer.firstChild);
+            placeBlink();
+            scheduleBlink();
+        } else if (!want && blinkEl) {
+            clearTimeout(blinkTimer);
+            blinkEl.remove();
+            blinkEl = null;
+        }
+    }
+    window.addEventListener('resize', placeBlink);
+    if (blinkBtn) blinkBtn.addEventListener('click', () => {
+        const on = !blinkAllowed();
+        try { localStorage.setItem('wings_blink', on ? 'on' : 'off'); } catch (e) {}
+        wingsBlink();
+        showToast(on ? '👁 Blinzeln an' : '👁 Blinzeln aus', 'success');
+    });
 
     // at night (22–5 Uhr) the Wings skin gets more intense: more fog, more feathers, eyes in the header
     let nightTimer = null, nightOn = null;
