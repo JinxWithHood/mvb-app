@@ -282,7 +282,6 @@ document.addEventListener('DOMContentLoaded', () => {
     let isJinxUnlocked = localStorage.getItem('jinx_unlocked') === 'true' || currentTheme === 'jinx';
     let themeClickCount = 0;
     let themeClickTimer = null;
-    let keyBuffer = '';
     let jinxCanvas = null;
     let jinxAnimId = null;
 
@@ -467,41 +466,23 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     }
 
-    // Secret Input Listener (Works on Mobile Keyboard, Desktop Typing & Paste!)
-    document.addEventListener('input', (e) => {
-        if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
-            const val = e.target.value || '';
-            const clean = val.toLowerCase().replace(/[\s\-_]/g, '');
-            if (clean.includes('jinxwithhoodistderbeste')) {
-                e.target.value = '';
-                e.target.blur();
-                triggerJinxExplosion();
-            }
-        }
-    });
-
-    // Secret Typing-Only Listener (Physical Keyboard)
-    window.addEventListener('keydown', (e) => {
-        const key = e.key.toLowerCase();
-
-        // Secret input / typing check in search inputs
-        if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') {
-            const val = (e.target.value || '').toLowerCase().replace(/[\s\-_]/g, '');
-            if (val.includes('jinxwithhoodistderbeste')) {
-                triggerJinxExplosion();
-                e.target.value = '';
-                e.target.blur();
-            }
-            return;
-        }
-
-        keyBuffer += key;
-        if (keyBuffer.length > 30) keyBuffer = keyBuffer.slice(-30);
-
-        if (keyBuffer.includes('jinxwithhoodistderbeste')) {
-            keyBuffer = '';
-            triggerJinxExplosion();
-        }
+    // Secret: typed into the search bar (Haltestelle / Ziel). The word is only stored as a SHA-256 hash.
+    const JINX_HASH = '0b7776fd79681bba58133b9ddd475863970487efd8bd4069f79ca3be0f79bb43';
+    const JINX_LEN = 23;
+    async function sha256Hex(text) {
+        if (!window.crypto || !crypto.subtle) return '';
+        const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+        return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    document.addEventListener('input', async (e) => {
+        const t = e.target;
+        if (!t || t.tagName !== 'INPUT' || !t.closest('#unifiedSearchWidget')) return;
+        const clean = (t.value || '').toLowerCase().replace(/[\s\-_]/g, '');
+        if (clean.length < JINX_LEN || (await sha256Hex(clean.slice(-JINX_LEN))) !== JINX_HASH) return;
+        t.value = '';
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+        t.blur();
+        triggerJinxExplosion();
     });
 
     applyTheme(currentTheme);
