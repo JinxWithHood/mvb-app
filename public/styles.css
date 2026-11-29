@@ -10180,7 +10180,7 @@ html[data-boot="fcm"] .loading-logo-icon { box-shadow: 0 0 0 3px #fff; border-ra
 .wings-alert { position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 1500;
   width: min(480px, calc(100vw - 24px)); display: grid; grid-template-columns: 175px 1fr; align-items: end; pointer-events: none; }
 .wings-alert > * { pointer-events: auto; }
-.wa-girl { height: 215px; background: url('assets/wings_char.png') 46% 0 / auto 260px no-repeat,
+.wa-girl { height: 215px; background: url('assets/wings_char.png?v=2') 46% 0 / auto 260px no-repeat,
   radial-gradient(60% 45% at 50% 72%, rgba(192, 38, 211, .45), transparent 70%);
   -webkit-mask: linear-gradient(180deg, #000 78%, transparent 100%); mask: linear-gradient(180deg, #000 78%, transparent 100%);
   filter: drop-shadow(0 0 14px rgba(217, 70, 239, .45)); transform: translateY(110%); transition: transform .7s cubic-bezier(.2, 1.25, .35, 1); }

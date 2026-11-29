@@ -2,7 +2,7 @@
 // - network-first for the app shell (updates arrive immediately)
 // - cache-first for images/fonts, never caches live API data
 // - Web Push: shows notifications from the server, opens the right tab on tap
-const CACHE_NAME = 'mvb-magdeburg-cache-v9-57';
+const CACHE_NAME = 'mvb-magdeburg-cache-v9-58';
 const CORE_URLS = [
   '/',
   '/index.html',
@@ -137,8 +137,8 @@ self.addEventListener('push', event => {
   event.waitUntil((async () => {
     // Wings skin: disruptions arrive in her look
     if (data.kind === 'disruption' && (await currentSkin()) === 'wings') {
-      options.icon = '/assets/wings-push-icon.png';
-      options.image = '/assets/wings-push-banner.jpg';
+      options.icon = '/assets/wings-push-icon.png?v=2';
+      options.image = '/assets/wings-push-banner.jpg?v=2';
       options.body = `${WINGS_SAYS[Math.floor(Math.random() * WINGS_SAYS.length)]}\n${options.body}`;
       options.vibrate = [60, 40, 60, 40, 200];
       return self.registration.showNotification(`🖤 ${title}`, options);
