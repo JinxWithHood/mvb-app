@@ -427,12 +427,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const blinkBtn = document.getElementById('blinkToggleBtn');
     let blinkEl = null, blinkTimer = null;
     const blinkAllowed = () => { try { return localStorage.getItem('wings_blink') !== 'off'; } catch (e) { return true; } };
-    function placeBlink() {
-        if (!blinkEl) return;
-        const IW = 1376, IH = 768, vw = window.innerWidth, vh = window.innerHeight;
-        const sc = Math.max(vw / IW, vh / IH), x0 = (vw - IW * sc) / 2;     // same as the backdrop: cover, centre top
-        Object.assign(blinkEl.style, { left: `${x0 + 601 * sc}px`, top: `${312 * sc}px`, width: `${186 * sc}px`, height: `${61 * sc}px` });   // only the eyes
-    }
+    // the closed-eyes picture has the same size as the backdrop and uses the same CSS sizing
+    // (cover, centre top) → it lines up exactly, whatever the screen, zoom or scrollbar
     function blinkOnce(double) {
         if (!blinkEl) return;
         blinkEl.classList.add('shut');
@@ -467,7 +463,6 @@ document.addEventListener('DOMContentLoaded', () => {
             blinkEl.className = 'wings-blink';
             blinkEl.setAttribute('aria-hidden', 'true');
             appContainer.insertBefore(blinkEl, appContainer.firstChild);
-            placeBlink();
             scheduleBlink();
         } else if (!want && blinkEl) {
             clearTimeout(blinkTimer);
@@ -475,7 +470,6 @@ document.addEventListener('DOMContentLoaded', () => {
             blinkEl = null;
         }
     }
-    window.addEventListener('resize', placeBlink);
     if (blinkBtn) blinkBtn.addEventListener('click', () => {
         const on = !blinkAllowed();
         try { localStorage.setItem('wings_blink', on ? 'on' : 'off'); } catch (e) {}
