@@ -9857,8 +9857,8 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
 /* Bild-Themes (Jinx, JinxWithWings): auf der Startseite bleibt oben eine Bühne frei,
    damit das Bild (fester Hintergrund, eine durchgehende Ebene) richtig zu sehen ist –
    Titel und Suche rücken darunter. */
-#app.theme-jinx { --showcase: 40vh; }
-#app.theme-wings { --showcase: 50vh; }
+#app.theme-jinx { --showcase: clamp(120px, 22vh, 260px); }
+#app.theme-wings { --showcase: clamp(140px, 26vh, 300px); }
 #app.theme-jinx[data-view="home"] .hero-container,
 #app.theme-wings[data-view="home"] .hero-container { padding-top: var(--showcase); }
 #app.theme-jinx:not([data-view="home"]), #app.theme-wings:not([data-view="home"]) { --showcase: 0px; }
@@ -9871,6 +9871,6 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
     radial-gradient(520px 260px at 8% 100%, rgba(255, 46, 151, 0.35), transparent 70%);
 }
 @media (max-width: 760px) {
-  #app.theme-jinx { --showcase: 34vh; }
-  #app.theme-wings { --showcase: 42vh; }
+  #app.theme-jinx { --showcase: 24vh; }
+  #app.theme-wings { --showcase: 28vh; }
 }
