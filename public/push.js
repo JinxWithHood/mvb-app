@@ -53,6 +53,9 @@
         } catch (e) { return null; }
     }
 
+    // design of this device – the server sends skinned notifications only to devices that have it on
+    function currentSkin() { try { return localStorage.getItem('theme') || ''; } catch (e) { return ''; } }
+
     async function api(path, body) {
         const res = await fetch(`${opts.apiBase}${path}`, body ? {
             method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
@@ -90,7 +93,7 @@
             sub = await subscribeWithKey(publicKey);
         }
         ls.set(LS.key, publicKey);
-        const res = await api('/push/subscribe', { subscription: sub.toJSON(), prefs, reminders, pin: ls.get('mvb_pin', null) });
+        const res = await api('/push/subscribe', { subscription: sub.toJSON(), prefs, reminders, pin: ls.get('mvb_pin', null), skin: currentSkin() });
         if (Array.isArray(res.reminders)) {
             reminders = res.reminders;
             ls.set(LS.rem, reminders);
@@ -364,7 +367,7 @@
         if (!('Notification' in window) || Notification.permission !== 'granted') return;
         try {
             const r = await getReg();
-            await r.showNotification(title, { body, icon: '/assets/icon-192.png', badge: '/assets/badge-72.png', data: { url: url || '/?tab=alerts' } });
+            await r.showNotification(currentSkin() === 'wings' ? `🖤 ${title}` : title, { body, icon: currentSkin() === 'wings' ? '/assets/wings-push-icon.png?v=2' : '/assets/icon-192.png', badge: '/assets/badge-72.png', data: { url: url || '/?tab=alerts' } });
         } catch (e) { /* ignore */ }
     };
 
@@ -374,6 +377,10 @@
     MVBPush.supported = supported;
     MVBPush.ensureOn = async () => (state() === 'on' ? true : enable());
     MVBPush.endpoint = () => (sub ? sub.endpoint : null);
+    MVBPush.setSkin = async (skin) => {
+        if (!sub) return;
+        try { await api('/push/skin', { endpoint: sub.endpoint, skin: skin || '' }); } catch (e) { /* the next sync sends it again */ }
+    };
     MVBPush.api = (path, body) => api(path, body);
     MVBPush.depEpoch = (dep) => depEpoch(dep);
 

@@ -19,6 +19,7 @@ import json
 import math
 import os
 import re
+import threading
 
 try:
     from zoneinfo import ZoneInfo
@@ -382,7 +383,31 @@ def _mix(a, b, t):
     return tuple(int(round(x + (y - x) * t)) for x, y in zip(a, b))
 
 
-def card_png(v, scale=2.5):
+# colour sets for skinned notifications (only devices with the skin switched on get them)
+_THEMES = {
+    'wings': {'BG': (10, 8, 16), 'SURFACE': (24, 18, 34), 'LINE': (58, 44, 74), 'MUTED': (169, 155, 192),
+              'TEXT': (241, 240, 245), 'GREEN': (232, 121, 249)},
+}
+_theme_lock = threading.Lock()
+
+
+def card_png(v, scale=2.5, theme=''):
+    """Card image; theme='wings' draws it in the skin's colours (black, violet glow)."""
+    pal = _THEMES.get(theme or '')
+    if not pal:
+        with _theme_lock:                   # never while another card swapped the colours
+            return _card_png(v, scale)
+    g = globals()
+    with _theme_lock:                       # the drawing helpers read the module colours
+        saved = {k: g[k] for k in pal}
+        g.update(pal)
+        try:
+            return _card_png(v, scale)
+        finally:
+            g.update(saved)
+
+
+def _card_png(v, scale=2.5):
     """PNG of the expanded notification: line + delay, previous / now / next stop as a line diagram, the Wagenreihung (when known) and the ride as a bar.
     2.4:1 with wide side margins – Android crops big pictures (2:1 on phones, wider on tablets)."""
     from PIL import Image, ImageDraw

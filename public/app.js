@@ -523,6 +523,7 @@ document.addEventListener('DOMContentLoaded', () => {
             if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.controller.postMessage(msg);
             else if (navigator.serviceWorker) navigator.serviceWorker.ready.then((r) => r.active && r.active.postMessage(msg)).catch(() => {});
         } catch (e) { /* ignore */ }
+        if (window.MVBPush && window.MVBPush.setSkin) window.MVBPush.setSkin(theme);
     }
 
     // at night (22–5 Uhr) the Wings skin gets more intense: more fog, more feathers, eyes in the header

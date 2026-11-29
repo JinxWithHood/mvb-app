@@ -2,7 +2,7 @@
 // - network-first for the app shell (updates arrive immediately)
 // - cache-first for images/fonts, never caches live API data
 // - Web Push: shows notifications from the server, opens the right tab on tap
-const CACHE_NAME = 'mvb-magdeburg-cache-v9-58';
+const CACHE_NAME = 'mvb-magdeburg-cache-v9-59';
 const CORE_URLS = [
   '/',
   '/index.html',
@@ -105,20 +105,29 @@ self.addEventListener('message', event => {
 async function currentSkin() {
   try { const r = await (await caches.open(PREFS)).match('/__skin'); return r ? await r.text() : ''; } catch (e) { return ''; }
 }
-const WINGS_SAYS = ['Psst … da ist was passiert.', 'Hab da was für dich …', 'Na sowas – eine neue Störung.'];
 
-self.addEventListener('push', event => {
+self.addEventListener('push', event => { event.waitUntil(handlePush(event)); });
+
+async function handlePush(event) {
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
   } catch (e) {
     data = { title: 'Magdeburg Mobil', body: event.data ? event.data.text() : '' };
   }
+  // skinned only if the device still has that skin on – otherwise back to the normal texts
+  if (data.skin) {
+    const local = await currentSkin();
+    if (local !== data.skin) {
+      if (data.plain) { data.title = data.plain.title; data.body = data.plain.body; }
+      if (data.kind === 'pin' && data.image) data.image = String(data.image).replace(/\?s=[a-z]+$/, '');
+      delete data.skin;
+    }
+  }
   const title = data.title || 'Magdeburg Mobil';
   // Fahrt anpinnen: one notification (tag "pin") that keeps replacing itself
   if (data.kind === 'pin' || data.kind === 'pin-end') {
-    event.waitUntil(showPin(data, title));
-    return;
+    return showPin(data, title);
   }
   const options = {
     body: data.body || '',
@@ -134,18 +143,16 @@ self.addEventListener('push', event => {
       ? [{ action: 'open', title: 'Details ansehen' }]
       : data.kind === 'reminder' ? [{ action: 'open', title: 'Abfahrten öffnen' }] : [],
   };
-  event.waitUntil((async () => {
-    // Wings skin: disruptions arrive in her look
-    if (data.kind === 'disruption' && (await currentSkin()) === 'wings') {
-      options.icon = '/assets/wings-push-icon.png?v=2';
+  // skinned look only when BOTH agree: the server sent it for this device and the device still has the skin on
+  if (data.skin === 'wings') {
+    options.icon = '/assets/wings-push-icon.png?v=2';
+    if (data.kind === 'disruption') {
       options.image = '/assets/wings-push-banner.jpg?v=2';
-      options.body = `${WINGS_SAYS[Math.floor(Math.random() * WINGS_SAYS.length)]}\n${options.body}`;
       options.vibrate = [60, 40, 60, 40, 200];
-      return self.registration.showNotification(`🖤 ${title}`, options);
     }
-    return self.registration.showNotification(title, options);
-  })());
-});
+  }
+  return self.registration.showNotification(title, options);
+}
 
 async function showPin(data, title) {
   const ended = data.kind === 'pin-end';

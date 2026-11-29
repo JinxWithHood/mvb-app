@@ -10,6 +10,7 @@ The server also serves static files (frontend) from the same directory.
 """
 
 import os
+import random
 import re
 import json
 import time
@@ -3648,10 +3649,45 @@ def _push_encrypt(payload, p256dh, auth):
     return salt + (4096).to_bytes(4, 'big') + bytes([len(as_pub)]) + as_pub + body
 
 
+# Per-device skin: only devices that have it switched on get the skinned notifications.
+PUSH_SKINS = {'wings'}
+_WINGS_SAYS = ['Psst … da ist was passiert.', 'Hab da was für dich …', 'Na sowas – eine neue Störung.']
+
+
+def _clean_skin(value):
+    value = str(value or '').strip().lower()
+    return value if value in PUSH_SKINS else ''
+
+
+def _skin_message(sub, message):
+    """The notification as this device should see it. Devices without a skin get it unchanged."""
+    skin = _clean_skin(sub.get('skin'))
+    if not skin or not isinstance(message, dict):
+        return message
+    msg = dict(message)
+    msg['skin'] = skin
+    # the normal texts travel along – the device falls back to them if it no longer has the skin on
+    msg['plain'] = {'title': message.get('title'), 'body': message.get('body')}
+    kind = msg.get('kind')
+    if skin == 'wings':
+        title = msg.get('title') or 'Magdeburg Mobil'
+        if kind == 'disruption':
+            msg['title'] = f"🖤 {title}"
+            msg['body'] = f"{random.choice(_WINGS_SAYS)}\n{msg.get('body') or ''}".strip()
+        elif kind == 'reminder':
+            msg['title'] = f"🖤 {title}"
+            msg['body'] = f"{msg.get('body') or ''}\nLass mich nicht warten …".strip()
+        elif kind == 'test':
+            msg['title'] = '🖤 Sie hat dich gehört'
+            msg['body'] = 'Benachrichtigungen kommen an – ab jetzt in ihrem Stil.'
+    return msg
+
+
 def _send_push(sub, message, ttl=3600, urgency='high'):
     """Send one push. Returns True (sent), False (failed) or None (subscription gone)."""
     if not PUSH_AVAILABLE:
         return False
+    message = _skin_message(sub, message)
     try:
         keys = sub.get('keys') or {}
         data = json.dumps(message, ensure_ascii=False).encode('utf-8')
@@ -3990,6 +4026,11 @@ def push_subscribe():
         entry.update({'endpoint': sub['endpoint'],
                       'keys': {'p256dh': str(sub['keys']['p256dh'])[:200], 'auth': str(sub['keys']['auth'])[:100]}, 'prefs': _clean_prefs(data.get('prefs')),
                       'seen': int(time.time()), 'ua': (request.headers.get('User-Agent') or '')[:120]})
+        if 'skin' in data:
+            if _clean_skin(data.get('skin')):
+                entry['skin'] = _clean_skin(data.get('skin'))
+            else:
+                entry.pop('skin', None)
         # reminders the device still knows about (e.g. after a server restart)
         if data.get('reminders') and not entry.get('reminders'):
             entry['reminders'] = [_clean_reminder(r) for r in data['reminders'][:20]
@@ -4005,6 +4046,24 @@ def push_subscribe():
     pin_public = {k: entry['pin'][k] for k in ('id', 'jid', 'line', 'direction', 'color', 'board', 'exit', 'planned')} \
         if entry.get('pin') else None
     return jsonify({'ok': True, 'reminders': entry.get('reminders', []), 'pin': pin_public})
+
+
+@app.route('/api/push/skin', methods=['POST'])
+def push_skin():
+    """The device switched its design: skinned notifications only while the skin is on."""
+    data = request.get_json(silent=True) or {}
+    key = _sub_key(data.get('endpoint', ''))
+    with _push_lock:
+        sub = _subs().get(key)
+        if not sub:
+            return jsonify({'error': 'Gerät nicht registriert'}), 404
+        skin = _clean_skin(data.get('skin'))
+        if skin:
+            sub['skin'] = skin
+        else:
+            sub.pop('skin', None)
+        _save_json_file(PUSH_SUBS_FILE, _subs())
+    return jsonify({'ok': True, 'skin': skin or None})
 
 
 @app.route('/api/push/unsubscribe', methods=['POST'])
@@ -4065,7 +4124,7 @@ _pin_cards = {}          # card id -> (ts, view) – what the notification image
 _PIN_CARD_TTL = 3 * 3600
 
 
-def _pin_media(v):
+def _pin_media(v, skin=''):
     """(image url, icon url) for the notification – or (None, None) without Pillow/public url."""
     if not PUBLIC_URL:
         return None, None
@@ -4081,7 +4140,8 @@ def _pin_media(v):
             _pin_cards.pop(k, None)
     color = (v.get('color') or '#018e4a').lstrip('#')
     from urllib.parse import quote
-    return (f"{PUBLIC_URL}/api/pin/card/{key}.png",
+    sk = f"?s={skin}" if _clean_skin(skin) else ''
+    return (f"{PUBLIC_URL}/api/pin/card/{key}.png{sk}",
             f"{PUBLIC_URL}/api/pin/icon.png?l={quote(v.get('line') or '')}&c={color}")
 
 
@@ -4140,7 +4200,7 @@ def _pin_push(key, sub, p, now):
     send, alert = _pin.decide(p, v, now)
     if not send:
         return None
-    image, icon = _pin_media(v)
+    image, icon = _pin_media(v, sub.get('skin'))
     msg = _pin.message(p, v, alert, image_url=image, icon_url=icon)
     ok = _send_push(sub, msg, ttl=300, urgency='high' if alert else 'normal')
     if ok is None:
@@ -4216,7 +4276,7 @@ def push_pin():
         _save_json_file(PUSH_SUBS_FILE, _subs())
     try:
         _pin.decide(p, v, now)
-        image, icon = _pin_media(v)
+        image, icon = _pin_media(v, sub.get('skin'))
         _send_push(sub, _pin.message(p, v, False, image_url=image, icon_url=icon), ttl=300, urgency='normal')
         with _push_lock:
             _save_json_file(PUSH_SUBS_FILE, _subs())
@@ -4233,7 +4293,7 @@ def pin_card_png(key):
     if not hit:
         return jsonify({'error': 'nicht (mehr) vorhanden'}), 404
     try:
-        png = _pin.card_png(hit[1])
+        png = _pin.card_png(hit[1], theme=_clean_skin(request.args.get('s')))
     except Exception as ex:
         print(f"[WARN] Pin-Bild: {ex}")
         return jsonify({'error': 'kein Bild'}), 500
