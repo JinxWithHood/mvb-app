@@ -431,7 +431,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!blinkEl) return;
         const IW = 1376, IH = 768, vw = window.innerWidth, vh = window.innerHeight;
         const sc = Math.max(vw / IW, vh / IH), x0 = (vw - IW * sc) / 2;     // same as the backdrop: cover, centre top
-        Object.assign(blinkEl.style, { left: `${x0 + 562 * sc}px`, top: `${262 * sc}px`, width: `${262 * sc}px`, height: `${212 * sc}px` });
+        Object.assign(blinkEl.style, { left: `${x0 + 601 * sc}px`, top: `${312 * sc}px`, width: `${186 * sc}px`, height: `${61 * sc}px` });   // only the eyes
     }
     function blinkOnce(double) {
         if (!blinkEl) return;
