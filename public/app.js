@@ -380,6 +380,8 @@ document.addEventListener('DOMContentLoaded', () => {
         const onDark = theme === 'fif' || theme === 'wings' || theme === 'fcm';
         if (onDark) appContainer.classList.add('theme-dark');   // the secret themes build on the dark theme
         wingsFeathers(theme === 'wings');
+        setFavicon(theme === 'wings' ? 'assets/wings-icon.svg' : null);
+        wingsNight();
         document.body.setAttribute('data-theme', theme);
 
         if (theme === 'light') {
@@ -406,6 +408,54 @@ document.addEventListener('DOMContentLoaded', () => {
     // ---- Wings: falling feathers while the theme is on ----
     let featherBox = null;
     const FEATHER_SVG = '<svg viewBox="0 0 24 60" aria-hidden="true"><path d="M12 58c0-14 1-30 2-44C15 8 19 3 22 2c-1 6-1 12-3 18-2 7-5 13-7 20 1-8 0-15-2-21C8 13 5 8 3 4c3 1 6 5 8 10" fill="currentColor"/><path d="M12 58V12" stroke="rgba(255,255,255,.25)" stroke-width=".8" fill="none"/></svg>';
+    // own tab icon for the Wings skin (back to the normal one for all other themes)
+    function setFavicon(href) {
+        document.querySelectorAll('link[rel="icon"]').forEach((l) => {
+            if (!l.dataset.orig) { l.dataset.orig = l.getAttribute('href'); l.dataset.origType = l.getAttribute('type') || ''; }
+            const want = href || l.dataset.orig;
+            if (l.getAttribute('href') === want) return;
+            const n = l.cloneNode();                       // a new element makes browsers really swap the icon
+            n.setAttribute('href', want);
+            n.setAttribute('type', href ? 'image/svg+xml' : l.dataset.origType);
+            l.replaceWith(n);
+        });
+    }
+
+    // at night (22–5 Uhr) the Wings skin gets more intense: more fog, more feathers, eyes in the header
+    let nightTimer = null, nightOn = null;
+    function isNight() { const h = new Date().getHours(); return h >= 22 || h < 5; }
+    function wingsNight() {
+        const on = currentTheme === 'wings' && (isNight() || localStorage.getItem('wings_night') === 'force');
+        if (on !== nightOn) {
+            nightOn = on;
+            appContainer.classList.toggle('wings-night', on);
+            let fog = document.getElementById('wingsFog');
+            if (on && !fog) {
+                fog = document.createElement('div');
+                fog.id = 'wingsFog';
+                fog.className = 'wings-fog';
+                fog.setAttribute('aria-hidden', 'true');
+                fog.innerHTML = '<i></i><i></i><i></i>';
+                appContainer.insertBefore(fog, appContainer.firstChild);
+            } else if (!on && fog) fog.remove();
+            let eyes = document.getElementById('wingsEyes');
+            const header = document.querySelector('.app-header');
+            if (on && !eyes && header) {
+                eyes = document.createElement('span');
+                eyes.id = 'wingsEyes';
+                eyes.className = 'wings-eyes';
+                eyes.setAttribute('aria-hidden', 'true');
+                eyes.innerHTML = '<i></i><i></i>';
+                eyes.style.animationDelay = `${-Math.round(Math.random() * 20)}s`;
+                header.appendChild(eyes);
+            } else if (!on && eyes) eyes.remove();
+            if (featherBox) { featherBox.remove(); featherBox = null; }
+            wingsFeathers(currentTheme === 'wings');
+        }
+        clearTimeout(nightTimer);
+        if (currentTheme === 'wings') nightTimer = setTimeout(wingsNight, 60000);
+    }
+
     function wingsFeathers(on) {
         const reduced = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
         if (!on || reduced) { if (featherBox) { featherBox.remove(); featherBox = null; } return; }
@@ -413,7 +463,8 @@ document.addEventListener('DOMContentLoaded', () => {
         featherBox = document.createElement('div');
         featherBox.className = 'wings-feathers';
         featherBox.setAttribute('aria-hidden', 'true');
-        for (let i = 0; i < 9; i++) {
+        const count = appContainer.classList.contains('wings-night') ? 18 : 9;
+        for (let i = 0; i < count; i++) {
             const f = document.createElement('span');
             f.className = 'wf';
             f.innerHTML = FEATHER_SVG;

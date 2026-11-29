@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=14.4">
+  <link rel="stylesheet" href="styles.css?v=14.5">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -121,6 +121,7 @@
       var alt = document.getElementById('bootAlt');
       if (alt) alt.innerHTML = scenes[t];
       var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', colors[t]);
+      if (t === 'wings') { var ic = document.querySelectorAll('link[rel="icon"]'); for (var i = 0; i < ic.length; i++) { ic[i].setAttribute('data-orig', ic[i].getAttribute('href')); ic[i].setAttribute('data-orig-type', ic[i].getAttribute('type') || ''); ic[i].setAttribute('href', 'assets/wings-icon.svg'); ic[i].setAttribute('type', 'image/svg+xml'); } }
     })();
   </script>
 
@@ -1060,7 +1061,7 @@
   <script src="push.js?v=8.1"></script>
   <script src="settings.js?v=1.3"></script>
   <script src="offline.js?v=1.0"></script>
-  <script src="app.js?v=10.5"></script>
+  <script src="app.js?v=10.6"></script>
   <script src="formation.js?v=1.9"></script>
   <script src="routes.js?v=1.5"></script>
   <script src="secret.js?v=3.3"></script>
