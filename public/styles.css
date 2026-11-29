@@ -10275,3 +10275,18 @@ html[data-boot="fcm"] .loading-logo-icon { box-shadow: 0 0 0 3px #fff; border-ra
 @media (prefers-reduced-motion: reduce) { .map-shell[data-theme="wings"] .live-map::before { display: none; } }
 html[data-boot="wings"] .loading-logo-icon { background: #0c0a14 !important; box-shadow: 0 0 0 1px rgba(232, 121, 249, .6), 0 0 22px rgba(217, 70, 239, .55) !important; }
 html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !important; }
+
+/* Wings chain: a nameless sign that a step worked */
+.input-wrapper { position: relative; }
+.input-wrapper.wings-step .widget-input { animation: wings-step-glow 1.2s ease; }
+@keyframes wings-step-glow {
+  0% { box-shadow: 0 0 0 0 rgba(217, 70, 239, 0); }
+  20% { box-shadow: 0 0 0 3px rgba(217, 70, 239, .55), 0 0 22px rgba(217, 70, 239, .5); border-color: #e879f9; }
+  100% { box-shadow: 0 0 0 0 rgba(217, 70, 239, 0); }
+}
+.input-wrapper.wings-step-2 .widget-input { animation-duration: 1.5s; }
+.wings-step-feather { position: absolute; right: 18%; top: -26px; width: 12px; color: #0b0a10; pointer-events: none; z-index: 3;
+  filter: drop-shadow(0 0 4px rgba(232, 121, 249, .8)); animation: wings-step-fall 1.5s ease-in forwards; }
+.wings-step-feather svg { display: block; width: 100%; height: auto; }
+.input-wrapper.wings-step-2 .wings-step-feather { right: 30%; }
+@keyframes wings-step-fall { 0% { opacity: 0; transform: translateY(0) rotate(-30deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(-18px, 70px) rotate(25deg); } }

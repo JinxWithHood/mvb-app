@@ -744,24 +744,74 @@ document.addEventListener('DOMContentLoaded', () => {
     const JINX_HASH = '0b7776fd79681bba58133b9ddd475863970487efd8bd4069f79ca3be0f79bb43';
     const JINX_LEN = 23;
     const WINGS_HASH = '076d4175e09536d292685a81fe2e73698fc640ad587abb8c0aa1532097cefd80';
-    const WINGS_LEN = 13;
     async function sha256Hex(text) {
         if (!window.crypto || !crypto.subtle) return '';
         const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
         return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
     }
+    // Wings is a chain: three words, one after the other, each typed on its own (field emptied in between).
+    // Only hashes here. Progress lives in this tab for 3 minutes; any other order starts from scratch.
+    const WINGS_STEPS = [
+        '55f4d3c59ccc6a112bb81006f83bcbef0b38149dd53505ef8b02b5433e6efbfe',
+        '17e44715bf16ba1c9ff7c482c279f11bdb5749159ee3ea1060e50b295bfa5c2f',
+        WINGS_HASH,
+    ];
+    const WINGS_STEP_TTL = 180000;
+    function wingsStage() {
+        try {
+            const v = JSON.parse(sessionStorage.getItem('wings_chain') || 'null');
+            return v && Date.now() - v.t < WINGS_STEP_TTL ? v.s : 0;
+        } catch (e) { return 0; }
+    }
+    function setWingsStage(n) {
+        try { if (n) sessionStorage.setItem('wings_chain', JSON.stringify({ s: n, t: Date.now() })); else sessionStorage.removeItem('wings_chain'); } catch (e) {}
+    }
+    // a tiny, nameless sign that a step worked: the field flickers violet, one feather falls past it
+    function wingsStepSign(field, n) {
+        const box = field.closest('.input-wrapper') || field.parentElement;
+        if (!box) return;
+        box.classList.remove('wings-step', 'wings-step-2');
+        void box.offsetWidth;
+        box.classList.add('wings-step');
+        if (n === 2) box.classList.add('wings-step-2');
+        const f = document.createElement('span');
+        f.className = 'wings-step-feather';
+        f.setAttribute('aria-hidden', 'true');
+        f.innerHTML = FEATHER_SVG;
+        box.appendChild(f);
+        if ('vibrate' in navigator) { try { navigator.vibrate(n === 2 ? [20, 40, 20] : 20); } catch (e) {} }
+        setTimeout(() => { f.remove(); box.classList.remove('wings-step', 'wings-step-2'); }, 1600);
+    }
+    function clearField(t) {
+        t.value = '';
+        t.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    let stepTimer = null;
     document.addEventListener('input', async (e) => {
         const t = e.target;
         if (!t || t.tagName !== 'INPUT' || !t.closest('#unifiedSearchWidget')) return;
         const clean = (t.value || '').toLowerCase().replace(/[\s\-_]/g, '');
-        let hit = null;
-        if (clean.length >= JINX_LEN && (await sha256Hex(clean.slice(-JINX_LEN))) === JINX_HASH) hit = triggerJinxExplosion;
-        else if (clean.length >= WINGS_LEN && (await sha256Hex(clean.slice(-WINGS_LEN))) === WINGS_HASH) hit = triggerWings;
-        if (!hit) return;
-        t.value = '';
-        t.dispatchEvent(new Event('input', { bubbles: true }));
-        t.blur();
-        hit();
+        clearTimeout(stepTimer);
+        if (!clean) return;
+        if (clean.length >= JINX_LEN && (await sha256Hex(clean.slice(-JINX_LEN))) === JINX_HASH) {
+            clearField(t); t.blur(); triggerJinxExplosion(); return;
+        }
+        const stage = wingsStage();
+        const hash = await sha256Hex(clean);
+        if (stage === 2 && hash === WINGS_STEPS[2]) {                 // third word, after the other two
+            setWingsStage(0); clearField(t); t.blur(); triggerWings(); return;
+        }
+        // first and second word: the whole field, and only once typing has stopped (so a longer word
+        // that merely starts the same way doesn't count)
+        const next = hash === WINGS_STEPS[0] ? 1 : (hash === WINGS_STEPS[1] && stage === 1 ? 2 : 0);
+        if (!next) return;
+        stepTimer = setTimeout(async () => {
+            const now = (t.value || '').toLowerCase().replace(/[\s\-_]/g, '');
+            if ((await sha256Hex(now)) !== hash) return;
+            setWingsStage(next);
+            clearField(t);
+            wingsStepSign(t, next);
+        }, 900);
     });
 
     applyTheme(currentTheme);
