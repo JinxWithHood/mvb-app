@@ -621,5 +621,52 @@
     }
     if (/[?&]fmtest=1/.test(location.search)) setTimeout(selfTest, 2500);
 
+    // ---- mouse: drag the train (and the stop list) sideways, and the mouse wheel scrolls it too ----
+    // (touch screens scroll natively; a mouse has no way to do that when the scrollbar is hidden)
+    const DRAG_SEL = '.fm-scroll, .fm-stops';
+    let drag = null;
+    document.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
+        const el = e.target.closest(DRAG_SEL);
+        if (!el || el.scrollWidth <= el.clientWidth + 2) return;
+        drag = { el, x: e.clientX, left: el.scrollLeft, moved: false, id: e.pointerId };
+    });
+    document.addEventListener('pointermove', (e) => {
+        if (!drag || e.pointerId !== drag.id) return;
+        const dx = e.clientX - drag.x;
+        if (!drag.moved && Math.abs(dx) < 5) return;
+        if (!drag.moved) {
+            drag.moved = true;
+            drag.el.classList.add('fm-dragging');
+            drag.el.dataset.touched = '1';
+            try { drag.el.setPointerCapture(drag.id); } catch (err) { /* ignore */ }
+        }
+        drag.el.scrollLeft = drag.left - dx;
+        e.preventDefault();
+    });
+    const endDrag = (e) => {
+        if (!drag || (e && e.pointerId !== drag.id)) return;
+        const d = drag;
+        drag = null;
+        d.el.classList.remove('fm-dragging');
+        try { d.el.releasePointerCapture(d.id); } catch (err) { /* ignore */ }
+        if (d.moved) {                       // a drag is not a click on the stop/car under the mouse
+            const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+            window.addEventListener('click', stop, { capture: true, once: true });
+            setTimeout(() => window.removeEventListener('click', stop, { capture: true }), 0);
+        }
+    };
+    document.addEventListener('pointerup', endDrag);
+    document.addEventListener('pointercancel', endDrag);
+    document.addEventListener('wheel', (e) => {
+        const el = e.target.closest && e.target.closest(DRAG_SEL);
+        if (!el || el.scrollWidth <= el.clientWidth + 2 || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+        const max = el.scrollWidth - el.clientWidth;
+        if ((e.deltaY < 0 && el.scrollLeft <= 0) || (e.deltaY > 0 && el.scrollLeft >= max - 1)) return;   // at the end: page scrolls on
+        el.scrollLeft += e.deltaY;
+        el.dataset.touched = '1';
+        e.preventDefault();
+    }, { passive: false });
+
     window.MVBFormation = { attach, attachDetail, setStops, mountLeg, selfTest };
 })();

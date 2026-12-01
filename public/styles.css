@@ -10334,3 +10334,13 @@ html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !importa
 @keyframes fcmLive { 50% { opacity: .55; } }
 @media (prefers-reduced-motion: reduce) { .fcm-score.live .fcm-verdict, #app.fcm-bg-swap .hero-section { animation: none; } }
 
+/* Wagenreihung: with a mouse the train can be dragged sideways (and a thin scrollbar shows it can) */
+@media (hover: hover) and (pointer: fine) {
+  .fm-scroll.overflow, .fm-stops { cursor: grab; }
+  .fm-scroll.overflow { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text-primary) 30%, transparent) transparent; }
+  .fm-scroll.overflow::-webkit-scrollbar { display: block; height: 6px; }
+  .fm-scroll.overflow::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-primary) 30%, transparent); border-radius: 3px; }
+}
+.fm-dragging { cursor: grabbing !important; user-select: none; scroll-snap-type: none !important; }
+.fm-dragging * { pointer-events: none; }
+
