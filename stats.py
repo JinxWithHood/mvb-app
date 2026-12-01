@@ -98,6 +98,8 @@ class Stats:
         if len(h) < HN + 2:                          # days stored before the two extra slots existed
             h.extend([0] * (HN + 2 - len(h)))
         h[_bin(delay) if slot is None else slot] += 1
+        if slot is None and delay is not None:          # the real maximum (the histogram stops at H_MAX)
+            ln['mx'] = max(int(delay), ln.get('mx', int(delay)))
 
     def observe(self, vehicles, now=None):
         """One look at all vehicles. A stop counts when the vehicle's next stop changes."""
@@ -111,7 +113,8 @@ class Stats:
                 seen.add(jid)
                 stop = v.get('nextStop') or ''
                 delay = v.get('delay')
-                ok = delay is not None and v.get('rtState', 'ok') == 'ok'
+                # 'checked' = a big delay that the stop's own board confirmed: that one counts most of all
+                ok = delay is not None and v.get('rtState', 'ok') in ('ok', 'checked')
                 prev = self.track.get(jid)
                 meta = {'short': v.get('short'), 'type': 'tram' if v.get('type') == 'tram' else 'bus', 'color': v.get('color')}
                 if prev and prev['stop'] and stop != prev['stop']:
@@ -176,6 +179,7 @@ class Stats:
     def summary(self, day_from, day_to, today=None):
         """Totals and per-line numbers for the dates [day_from, day_to] (datetime.date)."""
         lines, total, trend, disr = {}, _empty_hist(), [], {}
+        total_mx = None
         d = day_from
         while d <= day_to:
             doc = self.month(d.strftime('%Y-%m'))
@@ -185,6 +189,9 @@ class Stats:
                 acc = lines.get(key)
                 if acc is None:
                     acc = lines[key] = {'key': key, 'short': ln.get('s'), 'type': ln.get('t'), 'color': ln.get('c'), 'h': _empty_hist()}
+                if ln.get('mx') is not None:
+                    acc['mx'] = max(ln['mx'], acc.get('mx', ln['mx']))
+                    total_mx = max(ln['mx'], total_mx if total_mx is not None else ln['mx'])
                 for i, n in enumerate(ln.get('h') or []):
                     if i < len(acc['h']):
                         acc['h'][i] += n
@@ -204,12 +211,12 @@ class Stats:
             d += datetime.timedelta(days=1)
         out_lines = []
         for acc in lines.values():
-            m = _metrics(acc['h'])
+            m = _with_max(_metrics(acc['h']), acc.get('mx'))
             if m['n']:
                 out_lines.append({k: acc[k] for k in ('key', 'short', 'type', 'color')} | m | {'hist': acc['h']})
         out_lines.sort(key=lambda l: (0 if l['type'] == 'tram' else 1, _num(l['short']), str(l['short'])))
         dl = sorted(disr.values(), key=lambda r: -(r.get('first') or 0))
-        return {'lines': out_lines, 'total': _metrics(total) | {'hist': total}, 'trend': trend, 'disruptions': dl,
+        return {'lines': out_lines, 'total': _with_max(_metrics(total), total_mx) | {'hist': total}, 'trend': trend, 'disruptions': dl,
                 'histRange': [H_MIN, H_MAX], 'onTime': list(ON_TIME), 'slightMax': SLIGHT_MAX}
 
     def first_day(self):
@@ -267,6 +274,13 @@ def _metrics(h):
     return {'n': n, 'rated': rated, 'onTime': pr(on), 'slight': pr(slight), 'late': pr(late), 'early': pr(early),
             'cancelled': pn(x), 'unrated': pn(u), 'avg': round(s / rated, 2) if rated else None,
             'avgLate': round(late_sum / delayed, 1) if delayed else None, 'max': mx}
+
+
+def _with_max(m, raw):
+    """The histogram clips at H_MAX; days recorded since 'mx' exists know the true maximum."""
+    if raw is not None and m.get('max') is not None and raw > m['max']:
+        m['max'] = raw
+    return m
 
 
 def _looks_done(it):

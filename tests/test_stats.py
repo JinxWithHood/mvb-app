@@ -51,6 +51,17 @@ class CollectTests(unittest.TestCase):
         self.assertIsNone(out['total']['avg'])
         self.assertIsNone(out['total']['onTime'])                     # nothing to judge → no punctuality
 
+    def test_board_checked_big_delay_counts(self):
+        # big delays are confirmed against the stop's board (rtState 'checked') – they must be rated, not dropped
+        self.s.observe([veh('a', '9', 'A', 12, rt='checked')], T0)
+        self.s.observe([veh('a', '9', 'B', 25, rt='checked')], T0 + 60)
+        self.s.observe([veh('a', '9', 'C', 25, rt='checked')], T0 + 120)
+        out = self.s.summary(datetime.date(2026, 11, 26), datetime.date(2026, 11, 26))
+        self.assertEqual(out['total']['rated'], 2)
+        self.assertEqual(out['total']['late'], 100.0)
+        self.assertEqual(out['total']['max'], 25)                     # not clipped to the histogram's +15
+        self.assertEqual(out['lines'][0]['max'], 25)
+
     def test_cancelled_stops_count_once(self):
         s = self.s
         v = veh('a', '9', 'A', 1)

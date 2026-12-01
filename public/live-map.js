@@ -1213,10 +1213,16 @@
                 const e = k * k * (3 - 2 * k);
                 p = [st.from[0] + (p[0] - st.from[0]) * e, st.from[1] + (p[1] - st.from[1]) * e];
             }
-            const target = st.track.length > 1 && !lowQ ? headingOf(st.track, elapsed) : null;
+            // the heading is needed in every mode – without it a tram keeps its old angle and drives sideways
+            const target = st.track.length > 1 ? headingOf(st.track, elapsed) : null;
             if (target != null) {
                 if (st.angle == null) st.angle = target;
-                else {
+                else if (lowQ) {
+                    // Sparmodus: hops once a second, so snap straight to the new heading (U-turns only if they persist)
+                    const delta = ((target - st.angle + 540) % 360) - 180;
+                    if (Math.abs(delta) > 135) { if (!st.flipSince) st.flipSince = now; } else st.flipSince = 0;
+                    if (!st.flipSince || now - st.flipSince > 2500) st.angle = target;
+                } else {
                     // shortest way round + smoothing: no more spinning
                     const delta = ((target - st.angle + 540) % 360) - 180;
                     // a sudden U-turn is usually a data hiccup: only accept it if it persists
@@ -1239,7 +1245,7 @@
                 if (st.body && focus) updateVehicleFocusClasses();
             }
             if (st.body) {
-                if (st.angle != null) st.body.style.transform = `translate(-50%, -50%) rotate(${st.angle.toFixed(1)}deg)`;
+                st.body.style.transform = st.angle != null ? `translate(-50%, -50%) rotate(${st.angle.toFixed(1)}deg)` : '';
                 st.body.classList.toggle('stopped', st.angle == null);
             }
         });
