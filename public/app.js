@@ -385,6 +385,7 @@ document.addEventListener('DOMContentLoaded', () => {
         wingsBlink();
         tellSkin(theme);
         document.body.setAttribute('data-theme', theme);
+        document.dispatchEvent(new CustomEvent('mvb:theme', { detail: theme }));
 
         if (theme === 'light') {
             if (themeToggleBtn) themeToggleBtn.innerHTML = themeIconSvg('i-moon');

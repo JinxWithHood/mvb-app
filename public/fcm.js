@@ -77,5 +77,77 @@
         fire();
     }, true);
 
+    // ---- Bahn-Hintergründe: the button next to the skin button flips through the tram photos ----
+    const BGS = ['', 'fcm-bg-2'];                     // '' = the first photo (default)
+    const bgBtn = document.getElementById('fcmBgBtn');
+    const app = () => document.getElementById('app');
+    const bgIndex = () => { try { const i = parseInt(localStorage.getItem('fcm_bg') || '0', 10); return i >= 0 && i < BGS.length ? i : 0; } catch (e) { return 0; } };
+    function applyBg() {
+        const a = app();
+        if (!a) return;
+        BGS.forEach(c => c && a.classList.remove(c));
+        const on = a.classList.contains('theme-fcm');
+        if (on && BGS[bgIndex()]) a.classList.add(BGS[bgIndex()]);
+        if (bgBtn) bgBtn.hidden = !on;
+    }
+    if (bgBtn) bgBtn.addEventListener('click', () => {
+        const next = (bgIndex() + 1) % BGS.length;
+        try { localStorage.setItem('fcm_bg', String(next)); } catch (e) { /* ignore */ }
+        const a = app();
+        if (a) { a.classList.remove('fcm-bg-swap'); void a.offsetWidth; a.classList.add('fcm-bg-swap'); setTimeout(() => a.classList.remove('fcm-bg-swap'), 700); }
+        applyBg();
+        if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* ignore */ } }
+    });
+
+    // ---- Anzeigetafel: always the club's last result in this design ----
+    const board = document.getElementById('fcmScore');
+    let scoreTimer = null, lastSig = '';
+    const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const apiBase = () => (window.MVBApp && window.MVBApp.apiBase) || '/api';
+    const clean = (n) => String(n || '').replace(/^1\.\s*FC\s+/i, '').replace(/\s+\d{4}\/\d{4}$/, '').trim();
+    function renderScore(m) {
+        if (!board) return;
+        if (!m) { board.hidden = true; board.innerHTML = ''; lastSig = ''; return; }
+        const sig = JSON.stringify(m);
+        if (sig === lastSig) { board.hidden = false; return; }
+        lastSig = sig;
+        const day = new Date(m.kickoff * 1000);
+        const when = m.live ? 'läuft gerade' : day.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        const verdict = m.live ? 'LIVE' : { win: 'Sieg', draw: 'Remis', loss: 'Niederlage' }[m.outcome] || '';
+        const team = (t, us) => {
+            const full = clean(t.name) || t.short, short = clean(t.short) || full;
+            return `<span class="fcm-team${us ? ' us' : ''}"><span class="full">${esc(full)}</span><span class="short">${esc(short)}</span></span>`;
+        };
+        const comp = [clean(m.competition), m.round].filter(Boolean).join(' · ');
+        board.className = `fcm-score ${m.live ? 'live' : 'o-' + (m.outcome || 'none')}`;
+        board.innerHTML = `
+            <div class="fcm-score-top"><span>${m.live ? 'Aktuelles Spiel' : 'Letztes Spiel'}</span><span>${esc(when)}</span></div>
+            <div class="fcm-score-row">
+                ${team(m.home, m.weAreHome)}
+                <span class="fcm-goals"><b>${m.goalsHome}</b><i>:</i><b>${m.goalsAway}</b></span>
+                ${team(m.away, !m.weAreHome)}
+            </div>
+            <div class="fcm-score-bottom"><span class="fcm-verdict">${verdict}${m.extra ? ' ' + esc(m.extra) : ''}</span><span>${esc(comp)}</span></div>`;
+        board.setAttribute('aria-label', `${m.live ? 'Aktuelles' : 'Letztes'} Spiel: ${clean(m.home.name)} ${m.goalsHome} zu ${m.goalsAway} ${clean(m.away.name)}`);
+        board.hidden = false;
+    }
+    async function loadScore() {
+        clearTimeout(scoreTimer);
+        const a = app();
+        if (!a || !a.classList.contains('theme-fcm')) { renderScore(null); return; }
+        let m = null;
+        try {
+            const res = await fetch(`${apiBase()}/club/last-match`, { cache: 'no-store' });
+            if (res.ok) m = (await res.json()).match || null;
+        } catch (e) { /* offline: keep what is shown */ if (lastSig) m = JSON.parse(lastSig); }
+        if (!a.classList.contains('theme-fcm')) { renderScore(null); return; }
+        renderScore(m);
+        scoreTimer = setTimeout(loadScore, m && m.live ? 90000 : 10 * 60000);
+    }
+    function onTheme() { applyBg(); loadScore(); }
+    document.addEventListener('mvb:theme', onTheme);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && app() && app().classList.contains('theme-fcm')) loadScore(); });
+    onTheme();
+
     window.MVBSecretFCM = { play: fire };
 })();

@@ -1,0 +1,112 @@
+"""Letztes Spielergebnis des 1. FC Magdeburg (für das Blau-Weiß-Design).
+
+Quelle: OpenLigaDB (frei, ohne Schlüssel). `getmatchesbyteam/<Filter>/<Wochen zurück>/<Wochen voraus>`
+liefert die Spiele über alle dort gepflegten Wettbewerbe (Liga, Pokal).
+"""
+import datetime
+import threading
+import time
+
+URL = 'https://api.openligadb.de/getmatchesbyteam/Magdeburg/{past}/0'
+CLUB = '1. fc magdeburg'
+NOT_US = ('frauen', 'damen', ' ii', 'u23', 'u21', 'u19', 'u17', 'jugend')
+TTL = 600            # normally 10 minutes
+TTL_LIVE = 90        # while a match is running
+LIVE_WINDOW = 3 * 3600
+
+
+def _is_us(team):
+    name = ((team or {}).get('teamName') or '').lower()
+    return CLUB in name and not any(w in name for w in NOT_US)
+
+
+def _ts(m):
+    raw = m.get('matchDateTimeUTC') or ''
+    try:
+        return datetime.datetime.fromisoformat(raw.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return None
+
+
+def _score(m):
+    """(home, away, label) from the last result stage (Endergebnis, n. V., i. E.)."""
+    res = [r for r in (m.get('matchResults') or []) if r.get('pointsTeam1') is not None]
+    if not res:
+        return None
+    r = max(res, key=lambda r: (r.get('resultOrderID') or 0, r.get('resultTypeID') or 0))
+    name = (r.get('resultName') or '').lower()
+    label = 'i. E.' if 'elfmeter' in name else ('n. V.' if 'verlängerung' in name else '')
+    return int(r['pointsTeam1']), int(r['pointsTeam2']), label
+
+
+def _team(t):
+    return {'name': t.get('teamName') or '', 'short': t.get('shortName') or t.get('teamName') or ''}
+
+
+def pick(matches, now=None):
+    """The latest finished match of the club – or the one running right now."""
+    now = now or time.time()
+    ours = []
+    for m in matches or []:
+        if not isinstance(m, dict) or not (_is_us(m.get('team1')) or _is_us(m.get('team2'))):
+            continue
+        ts = _ts(m)
+        if ts is None or ts > now:
+            continue
+        live = not m.get('matchIsFinished') and now - ts < LIVE_WINDOW
+        if not m.get('matchIsFinished') and not live:
+            continue
+        sc = _score(m)
+        if sc is None and not live:
+            continue
+        ours.append((ts, m, sc, live))
+    if not ours:
+        return None
+    ts, m, sc, live = max(ours, key=lambda x: x[0])
+    home = _is_us(m.get('team1'))
+    h, a, label = sc if sc else (0, 0, '')
+    us, them = (h, a) if home else (a, h)
+    outcome = None if live else ('win' if us > them else 'loss' if us < them else 'draw')
+    if label == 'i. E.' and not live:      # a shoot-out decides it even when the goals are level
+        outcome = 'win' if us > them else 'loss'
+    return {
+        'home': _team(m.get('team1') or {}), 'away': _team(m.get('team2') or {}),
+        'goalsHome': h, 'goalsAway': a, 'extra': label, 'weAreHome': home,
+        'outcome': outcome, 'live': live, 'kickoff': int(ts),
+        'competition': (m.get('leagueName') or '').strip(), 'round': ((m.get('group') or {}).get('groupName') or '').strip(),
+    }
+
+
+class LastMatch:
+    def __init__(self, http_get, load=None, save=None):
+        self.http_get, self.load, self.save = http_get, load, save
+        self.lock = threading.Lock()
+        self.value, self.until = None, 0
+
+    def get(self):
+        now = time.time()
+        with self.lock:
+            if now < self.until:
+                return self.value
+        value = None
+        for past in (6, 16):                     # summer / winter breaks: look further back if needed
+            try:
+                value = pick(self.http_get(URL.format(past=past)), now)
+            except Exception:
+                value = None
+            if value:
+                break
+        if value and self.save and value != self.value:
+            try:
+                self.save(value)
+            except Exception:
+                pass
+        if not value and self.load:              # API down: keep showing the last result we knew
+            try:
+                value = self.load() or None
+            except Exception:
+                value = None
+        with self.lock:
+            self.value = value
+            self.until = now + (TTL_LIVE if value and value.get('live') else TTL if value else 120)
+        return value

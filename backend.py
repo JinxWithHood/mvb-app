@@ -5878,6 +5878,27 @@ _admin.init(app, _sys.modules[__name__])
 import fahrtenschreiber as _fts
 _fts.init(app, _sys.modules[__name__])
 
+import matchday as _matchday
+
+
+def _matchday_get(url):
+    r = requests.get(url, timeout=8, headers={'User-Agent': 'MagdeburgMobil/1.0'})
+    r.raise_for_status()
+    return r.json()
+
+
+_last_match = _matchday.LastMatch(_matchday_get, load=lambda: _kv_get('club:lastmatch'),
+                                  save=lambda v: _kv_set('club:lastmatch', v))
+
+
+@app.route('/api/club/last-match')
+def club_last_match():
+    """Last result of the club (Blau-Weiß design); null when nothing is known."""
+    v = _last_match.get()
+    resp = jsonify({'match': v})
+    resp.headers['Cache-Control'] = 'public, max-age=60'
+    return resp
+
 if __name__ == '__main__':
     port = int(os.environ.get("PORT", 5000))
     print("=" * 60)
