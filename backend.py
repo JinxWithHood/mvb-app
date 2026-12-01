@@ -12,6 +12,7 @@ The server also serves static files (frontend) from the same directory.
 import os
 import random
 import re
+import threading
 import json
 import time
 import datetime
@@ -1005,6 +1006,55 @@ def index():
 # -------------------------------------------------------------------
 # GET /api/search  —  Station search
 # -------------------------------------------------------------------
+# DB station numbers (EVA) of train stations by name. INSA hands out its own numbers for some of them.
+_EVA_BY_NAME = {
+    'magdeburg hbf': '8010224', 'magdeburg-neustadt': '8010226', 'magdeburg herrenkrug': '8013455',
+    'magdeburg-buckau': '8013456', 'biederitz': '8010047',
+}
+_eva_lock = threading.Lock()
+
+
+def _eva_key(name):
+    return re.sub(r'\s+', ' ', str(name or '').strip().lower())
+
+
+def _eva_lookup(name):
+    key = _eva_key(name)
+    with _eva_lock:
+        if key in _EVA_BY_NAME:
+            return _EVA_BY_NAME[key]
+    eva = None
+    try:
+        for loc in (nasa_client.locations(name) if nasa_client else [])[:6]:
+            cand = formation.eva_from_station_id(getattr(loc, 'id', None))
+            if cand and _eva_key(getattr(loc, 'name', '')) == key:
+                eva = cand
+                break
+    except Exception as ex:
+        print(f"[WARN] eva lookup {name}: {ex}")
+        return None                      # try again next time
+    with _eva_lock:
+        _EVA_BY_NAME[key] = eva          # also remember "none" so we don't ask again
+    return eva
+
+
+def _fill_missing_eva(stops):
+    todo = [st for st in stops if not st.get('eva') and st.get('name')]
+    if not todo:
+        return
+    from concurrent.futures import ThreadPoolExecutor, wait as _fwait
+    ex = ThreadPoolExecutor(max_workers=4)
+    futs = {ex.submit(_eva_lookup, st['name']): st for st in todo[:12]}
+    done, _ = _fwait(futs, timeout=4)          # slow lookups finish in the background and are cached
+    ex.shutdown(wait=False)
+    for f in done:
+        try:
+            if f.result():
+                futs[f]['eva'] = f.result()
+        except Exception:
+            pass
+
+
 @app.route('/api/search')
 def search_station():
     """
@@ -1682,7 +1732,13 @@ def get_journey():
         for s in stops_raw:
             loc_idx = s.get('locX', 0)
             name = locL[loc_idx].get('name') if loc_idx < len(locL) else "Unknown"
-            stop_eva = formation.eva_from_station_id(locL[loc_idx].get('extId')) if loc_idx < len(locL) else None
+            stop_eva = None
+            if loc_idx < len(locL):
+                _loc = locL[loc_idx]
+                stop_eva = formation.eva_from_station_id(_loc.get('extId'))
+                if not stop_eva:
+                    _m_lid = re.search(r'@L=(\d{7})@', _loc.get('lid') or '')
+                    stop_eva = _m_lid.group(1) if _m_lid and _m_lid.group(1)[:2] in ('80', '81') else None
             idx = s.get('idx', 0)
 
             # Time fields
@@ -1818,6 +1874,11 @@ def get_journey():
                 "requestStopNote": stop_req_note,
                 "eva": stop_eva,
             })
+
+        # Train stops in the INSA area (Magdeburg Hbf, Neustadt, Herrenkrug, Biederitz …) come with INSA's own
+        # numbers instead of the DB station number – the Wagenreihung needs the latter: look it up by name.
+        if any(st.get('eva') for st in stops):
+            _fill_missing_eva(stops)
 
         # Mark the vehicle's current stop
         if 0 <= vehicle_pos < len(stops):
@@ -4801,6 +4862,8 @@ def _trip_to_journey_response(trip, station_name, line_hint, direction_hint, col
             vehicle_pos = i
     if stops:
         stops[vehicle_pos]['isVehicleHere'] = True
+    if any(st.get('eva') for st in stops):          # rail trip: DB numbers for the stops that lack one
+        _fill_missing_eva(stops)
     total = len(stops)
     messages = [{'text': t, 'warning': True} for t in trip.get('messages') or []]
     color = trip['color'] if not color_hint else color_hint
