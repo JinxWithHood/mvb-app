@@ -10272,6 +10272,20 @@ html[data-boot="fcm"] .loading-logo-icon { box-shadow: 0 0 0 3px #fff; border-ra
   46%, 100% { transform: translate(-160px, 420px) rotate(10deg); opacity: 0; }
 }
 .map-lq.map-shell[data-theme="wings"] .live-map::before, .map-ulq .live-map::before { display: none; }
+/* Wings: a light runs along every line, and the lines breathe in their own colour */
+.map-shell[data-theme="wings"] path.ml-wave { animation: wingsLineWave 3.6s linear infinite; }
+@keyframes wingsLineWave { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -192; } }
+.map-shell[data-theme="wings"]:not(.map-lq) .leaflet-tramlines-pane,
+.map-shell[data-theme="wings"]:not(.map-lq) .leaflet-buslines-pane { animation: wingsLineBreath 4.2s ease-in-out infinite; }
+.map-shell[data-theme="wings"]:not(.map-lq) .leaflet-buslines-pane { animation-delay: -2.1s; }
+@keyframes wingsLineBreath {
+  0%, 100% { filter: brightness(.9) saturate(1); }
+  50% { filter: brightness(1.38) saturate(1.45); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-shell[data-theme="wings"] path.ml-wave { animation: none; display: none; }
+  .map-shell[data-theme="wings"] .leaflet-tramlines-pane, .map-shell[data-theme="wings"] .leaflet-buslines-pane { animation: none; }
+}
 .map-ulq.map-shell[data-theme="wings"] .live-map::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .map-shell[data-theme="wings"] .live-map::before { display: none; } }
 html[data-boot="wings"] .loading-logo-icon { background: #0c0a14 !important; box-shadow: 0 0 0 1px rgba(232, 121, 249, .6), 0 0 22px rgba(217, 70, 239, .55) !important; }
