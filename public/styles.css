@@ -10272,20 +10272,6 @@ html[data-boot="fcm"] .loading-logo-icon { box-shadow: 0 0 0 3px #fff; border-ra
   46%, 100% { transform: translate(-160px, 420px) rotate(10deg); opacity: 0; }
 }
 .map-lq.map-shell[data-theme="wings"] .live-map::before, .map-ulq .live-map::before { display: none; }
-/* Wings: a light runs along every line, and the lines breathe in their own colour */
-.map-shell[data-theme="wings"] path.ml-wave { animation: wingsLineWave 3.6s linear infinite; }
-@keyframes wingsLineWave { from { stroke-dashoffset: 0; } to { stroke-dashoffset: -192; } }
-.map-shell[data-theme="wings"]:not(.map-lq) .leaflet-tramlines-pane,
-.map-shell[data-theme="wings"]:not(.map-lq) .leaflet-buslines-pane { animation: wingsLineBreath 4.2s ease-in-out infinite; }
-.map-shell[data-theme="wings"]:not(.map-lq) .leaflet-buslines-pane { animation-delay: -2.1s; }
-@keyframes wingsLineBreath {
-  0%, 100% { filter: brightness(.9) saturate(1); }
-  50% { filter: brightness(1.38) saturate(1.45); }
-}
-@media (prefers-reduced-motion: reduce) {
-  .map-shell[data-theme="wings"] path.ml-wave { animation: none; display: none; }
-  .map-shell[data-theme="wings"] .leaflet-tramlines-pane, .map-shell[data-theme="wings"] .leaflet-buslines-pane { animation: none; }
-}
 .map-ulq.map-shell[data-theme="wings"] .live-map::after { display: none; }
 @media (prefers-reduced-motion: reduce) { .map-shell[data-theme="wings"] .live-map::before { display: none; } }
 html[data-boot="wings"] .loading-logo-icon { background: #0c0a14 !important; box-shadow: 0 0 0 1px rgba(232, 121, 249, .6), 0 0 22px rgba(217, 70, 239, .55) !important; }
@@ -10305,3 +10291,33 @@ html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !importa
 .wings-step-feather svg { display: block; width: 100%; height: auto; }
 .input-wrapper.wings-step-2 .wings-step-feather { right: 30%; }
 @keyframes wings-step-fall { 0% { opacity: 0; transform: translateY(0) rotate(-30deg); } 15% { opacity: 1; } 100% { opacity: 0; transform: translate(-18px, 70px) rotate(25deg); } }
+
+/* Wings only: in a trip's stop list (opened by tapping a line) the line breathes and a light wave runs down it */
+#app.theme-wings .journey-route-progress { animation: wingsRoutePulse 2.8s ease-in-out infinite; }
+#app.theme-wings .journey-route-bg-line { animation: wingsRoutePulseBg 2.8s ease-in-out infinite; }
+#app.theme-wings .journey-route-progress::after,
+#app.theme-wings .journey-route-bg-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, transparent 0 25%, rgba(240, 171, 252, .35) 38%, rgba(255, 245, 255, .95) 50%, rgba(240, 171, 252, .35) 62%, transparent 75% 100%);
+  background-size: 100% 180px;
+  background-repeat: repeat-y;
+  animation: wingsRouteWave 1.9s linear infinite;
+}
+#app.theme-wings .journey-route-bg-line::after { animation-duration: 2.6s; }
+@keyframes wingsRouteWave { from { background-position: 0 -180px; } to { background-position: 0 0; } }
+@keyframes wingsRoutePulse {
+  0%, 100% { filter: brightness(1) saturate(1); }
+  50% { filter: brightness(1.5) saturate(1.4) drop-shadow(0 0 6px rgba(232, 121, 249, .7)); }
+}
+@keyframes wingsRoutePulseBg {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.35); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app.theme-wings .journey-route-progress, #app.theme-wings .journey-route-bg-line { animation: none; }
+  #app.theme-wings .journey-route-progress::after, #app.theme-wings .journey-route-bg-line::after { display: none; }
+}

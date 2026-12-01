@@ -43,14 +43,6 @@
     const trackLayers = [];        // {layer, role}
     let lastLines = [];            // last /api/line-shapes result (redraw when the Sparmodus changes)
     let lqRenderer = null;         // one shared canvas for everything in the Sparmodus
-    // Wings skin only: a light wave runs along every line and the lines breathe (not in the Sparmodus – canvas)
-    const wingsFx = () => theme === 'wings' && !lowQ && !ultraQ;
-    function glowOf(hex) {
-        const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
-        if (!m) return '#f5d0fe';
-        const n = parseInt(m[1], 16), mix = (v) => Math.round(v + (255 - v) * 0.55);
-        return '#' + [n >> 16, (n >> 8) & 255, n & 255].map(v => mix(v).toString(16).padStart(2, '0')).join('');
-    }
     function lineRenderer() {
         if (!lowQ) return {};
         if (!lqRenderer) lqRenderer = L.canvas({ padding: 0.25, tolerance: 6 });
@@ -657,7 +649,7 @@
         lines.forEach(line => {
             if (!line.key || !line.shapes || !line.shapes.length) return;
             seen.add(line.key);
-            const sig = (lowQ ? 'L' : 'H') + (wingsFx() ? 'W' : '') + line.color + '|' + line.shapes.map(s => s.length + ':' + (s[0] || []).join(',')).join(';');
+            const sig = (lowQ ? 'L' : 'H') + line.color + '|' + line.shapes.map(s => s.length + ':' + (s[0] || []).join(',')).join(';');
             const existing = lineShapes.get(line.key);
             if (existing && existing.sig === sig) { existing.meta = line; return; }
             if (existing) existing.layers.forEach(({ layer }) => map.removeLayer(layer));
@@ -665,7 +657,6 @@
             // trams are drawn as a track (sleepers + two rails), buses as a road (kerbs, asphalt, centre line)
             // Sparmodus: one plain line per route on a shared canvas – no rails, no road markings, no tooltips
             const roles = lowQ ? ['plain'] : (isBus ? ['edge', 'asphalt', 'center'] : ['casing', 'sleepers', 'rails', 'gap']);
-            if (wingsFx()) roles.push('wave');
             const layers = roles.map(role => {
                 const layer = L.polyline(line.shapes, {
                     pane: isBus ? 'buslines' : 'tramlines',
@@ -674,7 +665,6 @@
                     lineCap: role === 'sleepers' || role === 'center' ? 'butt' : 'round',
                     lineJoin: 'round',
                     smoothFactor: lowQ ? 2.5 : 1,
-                    ...(role === 'wave' ? { className: 'ml-wave' } : role === 'rails' || role === 'edge' ? { className: 'ml-core' } : {}),
                     ...lineRenderer(),
                 });
                 layer.on('click', () => setLineFocus(line.key));
@@ -684,12 +674,6 @@
                     layer.bindTooltip(`Linie ${escapeHtml(line.short)}`, { sticky: true, className: 'map-tooltip ml-tip', direction: 'top', offset: [0, -8] });
                 }
                 layer.addTo(map);
-                if (role === 'wave') {
-                    // every line gets its own rhythm, so the waves don't march in lockstep
-                    const el = layer.getElement();
-                    const h = [...line.key].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) >>> 0, 7);
-                    if (el) { el.style.animationDelay = `-${(h % 4000) / 1000}s`; el.style.animationDuration = `${3.4 + (h % 7) * 0.25}s`; }
-                }
                 return { layer, role };
             });
             lineShapes.set(line.key, { meta: line, layers, sig, isBus });
@@ -839,8 +823,8 @@
     // all casings below all rails, so neighbouring lines in a bundle don't hide each other
     function restackLines() {
         const groups = [
-            { bus: false, roles: ['casing', 'sleepers', 'rails', 'gap', 'wave'] },
-            { bus: true, roles: ['edge', 'asphalt', 'center', 'wave'] },
+            { bus: false, roles: ['casing', 'sleepers', 'rails', 'gap'] },
+            { bus: true, roles: ['edge', 'asphalt', 'center'] },
         ];
         const sorted = [...lineShapes.entries()].sort((a, b) => keyNum(b[0]) - keyNum(a[0]));
         groups.forEach(g => g.roles.forEach(role => sorted.forEach(([, e]) => {
@@ -869,13 +853,6 @@
             const detail = z >= 14;          // close enough to see rails / road markings
             const f = strong ? 1.35 : 1;
             e.layers.forEach(({ layer, role }) => {
-                if (role === 'wave') {
-                    // a short bright dash that the CSS lets run along the line (stroke-dashoffset)
-                    const base = e.isBus ? (detail ? 4.2 : 2.2) : (detail ? 3.6 : 3.2);
-                    layer.setStyle({ color: glowOf(c), weight: base * s * f, opacity: (focus ? (strong ? 1 : 0) : 0.9) * k,
-                        dashArray: '22 170', lineCap: 'round' });
-                    return;
-                }
                 if (role === 'plain') {
                     layer.setStyle({ color: c, weight: (e.isBus ? (detail ? 3.2 : 1.8) : (detail ? 4.2 : 2.8)) * s * f,
                         opacity: (e.isBus ? 0.7 : 0.85) * k });
@@ -2068,18 +2045,12 @@
     LiveMap.focusLine = (key) => setLineFocus(key);
 
     LiveMap.setTheme = function (t) {
-        const hadFx = wingsFx();
         theme = t || 'light';
         const shell = document.querySelector('.map-shell');
         if (shell) shell.setAttribute('data-theme', theme);
         if (tileLayer) tileLayer.setUrl(tileUrl('base'));
         if (labelLayer) labelLayer.setUrl(tileUrl('labels'));
 
-        if (hadFx !== wingsFx() && map) {            // wave layers come and go with the skin
-            lineShapes.forEach(e => e.layers.forEach(({ layer }) => map.removeLayer(layer)));
-            lineShapes.clear();
-            if (lastLines.length) drawLineShapes(lastLines);
-        }
         applyAllStyles();
         if (focus && focus.kind === 'trip') buildTripLayers();
     };
