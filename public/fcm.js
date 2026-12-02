@@ -105,7 +105,7 @@
     let scoreTimer = null, rotateTimer = null, lastSig = '', data = null, view = 0;
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const apiBase = () => (window.MVBApp && window.MVBApp.apiBase) || '/api';
-    const clean = (n) => String(n || '').replace(/^1\.\s*FC\s+/i, '').replace(/\s+\d{4}\/\d{4}$/, '').trim();
+    const clean = (n) => String(n || '').replace(/^1\.\s*FC\s+/i, '').replace(/\s*\((Herren|Männer)\)/i, '').replace(/\s+\d{4}\/\d{2,4}\b/, '').replace(/^2\. Bundesliga/, '2. Fußball-Bundesliga').trim();
     const team = (t, us) => {
         const full = clean(t.name) || t.short, short = clean(t.short) || full;
         return `<span class="fcm-team${us ? ' us' : ''}"><span class="full">${esc(full)}</span><span class="short">${esc(short)}</span></span>`;
