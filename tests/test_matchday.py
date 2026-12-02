@@ -17,6 +17,26 @@ END = lambda a, b: [{'resultName': 'Halbzeit', 'pointsTeam1': 0, 'pointsTeam2': 
                     {'resultName': 'Endergebnis', 'pointsTeam1': a, 'pointsTeam2': b, 'resultOrderID': 2, 'resultTypeID': 2}]
 
 
+class NextTests(unittest.TestCase):
+    def test_next_fixture(self):
+        data = [
+            m('SC Paderborn 07', '1. FC Magdeburg', '2025-11-29T12:00:00Z', END(1, 3)),
+            m('1. FC Magdeburg', 'Karlsruher SC', '2025-12-13T12:30:00Z', done=False, group='16. Spieltag'),
+            m('Hertha BSC', '1. FC Magdeburg', '2025-12-06T12:00:00Z', done=False, group='15. Spieltag'),
+        ]
+        nxt = matchday.pick_next(data, NOW)
+        self.assertEqual(nxt['home']['name'], 'Hertha BSC')
+        self.assertFalse(nxt['weAreHome'])
+        self.assertEqual(nxt['round'], '15. Spieltag')
+
+    def test_get_returns_both(self):
+        data = [m('SC Paderborn 07', '1. FC Magdeburg', '2025-11-29T12:00:00Z', END(1, 3)),
+                m('Hertha BSC', '1. FC Magdeburg', '2099-12-06T12:00:00Z', done=False)]
+        out = matchday.LastMatch(lambda url: data).get()
+        self.assertEqual(out['match']['outcome'], 'win')
+        self.assertEqual(out['next']['home']['name'], 'Hertha BSC')
+
+
 class PickTests(unittest.TestCase):
     def test_latest_finished_away_win(self):
         out = matchday.pick([
@@ -48,8 +68,8 @@ class PickTests(unittest.TestCase):
         def get(url):
             calls.append(url)
             raise RuntimeError('down')
-        lm = matchday.LastMatch(get, load=lambda: {'goalsHome': 2})
-        self.assertEqual(lm.get(), {'goalsHome': 2})
+        lm = matchday.LastMatch(get, load=lambda: {'goalsHome': 2})          # stored by the old version
+        self.assertEqual(lm.get(), {'match': {'goalsHome': 2}, 'next': None})
         n = len(calls)
         lm.get()
         self.assertEqual(len(calls), n)          # cached

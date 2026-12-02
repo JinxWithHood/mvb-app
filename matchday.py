@@ -7,7 +7,7 @@ import datetime
 import threading
 import time
 
-URL = 'https://api.openligadb.de/getmatchesbyteam/Magdeburg/{past}/0'
+URL = 'https://api.openligadb.de/getmatchesbyteam/Magdeburg/{past}/{future}'
 CLUB = '1. fc magdeburg'
 NOT_US = ('frauen', 'damen', ' ii', 'u23', 'u21', 'u19', 'u17', 'jugend')
 TTL = 600            # normally 10 minutes
@@ -77,6 +77,30 @@ def pick(matches, now=None):
     }
 
 
+def pick_next(matches, now=None):
+    """The club's next match that has not started yet."""
+    now = now or time.time()
+    best = None
+    for m in matches or []:
+        if not isinstance(m, dict) or m.get('matchIsFinished'):
+            continue
+        if not (_is_us(m.get('team1')) or _is_us(m.get('team2'))):
+            continue
+        ts = _ts(m)
+        if ts is None or ts <= now:
+            continue
+        if best is None or ts < best[0]:
+            best = (ts, m)
+    if not best:
+        return None
+    ts, m = best
+    return {
+        'home': _team(m.get('team1') or {}), 'away': _team(m.get('team2') or {}),
+        'weAreHome': _is_us(m.get('team1')), 'kickoff': int(ts),
+        'competition': (m.get('leagueName') or '').strip(), 'round': ((m.get('group') or {}).get('groupName') or '').strip(),
+    }
+
+
 class LastMatch:
     def __init__(self, http_get, load=None, save=None):
         self.http_get, self.load, self.save = http_get, load, save
@@ -84,29 +108,40 @@ class LastMatch:
         self.value, self.until = None, 0
 
     def get(self):
+        """{'match': last result (or running match), 'next': next fixture} – either may be None."""
         now = time.time()
         with self.lock:
             if now < self.until:
                 return self.value
-        value = None
-        for past in (6, 16):                     # summer / winter breaks: look further back if needed
+        last = nxt = None
+        for past, future in ((6, 8), (16, 12)):     # summer / winter breaks: look further if needed
             try:
-                value = pick(self.http_get(URL.format(past=past)), now)
+                data = self.http_get(URL.format(past=past, future=future))
             except Exception:
-                value = None
-            if value:
+                data = None
+            last = last or pick(data, now)
+            nxt = nxt or pick_next(data, now)
+            if last and nxt:
                 break
+        value = {'match': last, 'next': nxt} if (last or nxt) else None
         if value and self.save and value != self.value:
             try:
                 self.save(value)
             except Exception:
                 pass
-        if not value and self.load:              # API down: keep showing the last result we knew
+        if not value and self.load:              # API down: keep showing what we knew
             try:
-                value = self.load() or None
+                old = self.load() or None
+                if old and 'match' not in old:   # stored by the older version: just the last match
+                    old = {'match': old, 'next': None}
+                if old and old.get('next') and old['next'].get('kickoff', 0) <= now:
+                    old = dict(old, next=None)
+                value = old
             except Exception:
                 value = None
+        live = bool(value and value.get('match') and value['match'].get('live'))
+        soon = bool(value and value.get('next') and value['next']['kickoff'] - now < TTL)
         with self.lock:
             self.value = value
-            self.until = now + (TTL_LIVE if value and value.get('live') else TTL if value else 120)
+            self.until = now + (TTL_LIVE if live or soon else TTL if value else 120)
         return value

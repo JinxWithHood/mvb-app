@@ -10327,12 +10327,12 @@ html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !importa
   text-shadow: 0 0 8px rgba(255, 200, 40, .75); min-width: .8em; text-align: center; }
 .fcm-goals i { font-style: normal; font-weight: 900; color: #ffd84a; opacity: .8; }
 .fcm-verdict { padding: 1px 7px; border-radius: 4px; background: rgba(255, 255, 255, .14); color: #fff; font-weight: 900; white-space: nowrap; }
-.fcm-score.o-win .fcm-verdict { background: #16a34a; }
-.fcm-score.o-loss .fcm-verdict { background: #b91c1c; }
-.fcm-score.o-draw .fcm-verdict { background: #64748b; }
-.fcm-score.live .fcm-verdict { background: #e11d48; animation: fcmLive 1.2s ease-in-out infinite; }
+.fcm-pane.o-win .fcm-verdict { background: #16a34a; }
+.fcm-pane.o-loss .fcm-verdict { background: #b91c1c; }
+.fcm-pane.o-draw .fcm-verdict { background: #64748b; }
+.fcm-pane.live .fcm-verdict { background: #e11d48; animation: fcmLive 1.2s ease-in-out infinite; }
 @keyframes fcmLive { 50% { opacity: .55; } }
-@media (prefers-reduced-motion: reduce) { .fcm-score.live .fcm-verdict, #app.fcm-bg-swap .hero-section { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fcm-pane.live .fcm-verdict, .fcm-score.flip .fcm-pane.on, #app.fcm-bg-swap .hero-section { animation: none; } }
 
 /* Wagenreihung: with a mouse the train can be dragged sideways (and a thin scrollbar shows it can) */
 @media (hover: hover) and (pointer: fine) {
@@ -10343,4 +10343,18 @@ html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !importa
 }
 .fm-dragging { cursor: grabbing !important; user-select: none; scroll-snap-type: none !important; }
 .fm-dragging * { pointer-events: none; }
+/* scoreboard: last result <-> next match */
+#app.theme-fcm .fcm-score:not([hidden]) { position: relative; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.fcm-pane { display: none; }
+.fcm-pane.on { display: block; }
+.fcm-score.flip .fcm-pane.on { animation: fcmFlip .45s cubic-bezier(.2, .8, .2, 1); }
+@keyframes fcmFlip { from { opacity: 0; transform: perspective(500px) rotateX(-70deg); } to { opacity: 1; transform: none; } }
+.fcm-pane.o-next .fcm-verdict { background: #1f5bd6; }
+.fcm-kick { padding: 2px 7px; }
+.fcm-kick b { color: #fff; font-size: 1.3rem; min-width: 1.2em; text-shadow: 0 0 8px rgba(160, 200, 255, .8); }
+.fcm-kick i { color: #fff; }
+.fcm-dots { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 4px; }
+.fcm-dot { width: 4px; height: 4px; border-radius: 50%; background: rgba(255, 255, 255, .3); transition: background .2s, transform .2s; }
+.fcm-dot.on { background: #fff; transform: scale(1.3); }
+#app.theme-fcm .fcm-score:not([hidden]) { padding-right: 22px; }
 

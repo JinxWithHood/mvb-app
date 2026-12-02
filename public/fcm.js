@@ -99,50 +99,100 @@
         if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* ignore */ } }
     });
 
-    // ---- Anzeigetafel: always the club's last result in this design ----
+    // ---- Anzeigetafel: the club's last result, and after a few seconds the next match ----
     const board = document.getElementById('fcmScore');
-    let scoreTimer = null, lastSig = '';
+    const ROTATE_MS = 7000;
+    let scoreTimer = null, rotateTimer = null, lastSig = '', data = null, view = 0;
     const esc = (t) => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const apiBase = () => (window.MVBApp && window.MVBApp.apiBase) || '/api';
     const clean = (n) => String(n || '').replace(/^1\.\s*FC\s+/i, '').replace(/\s+\d{4}\/\d{4}$/, '').trim();
-    function renderScore(m) {
+    const team = (t, us) => {
+        const full = clean(t.name) || t.short, short = clean(t.short) || full;
+        return `<span class="fcm-team${us ? ' us' : ''}"><span class="full">${esc(full)}</span><span class="short">${esc(short)}</span></span>`;
+    };
+    const compOf = (m) => [clean(m.competition), m.round].filter(Boolean).join(' · ');
+    function countdown(ts) {
+        const ms = ts * 1000 - Date.now();
+        if (ms <= 0) return 'gleich';
+        const mins = Math.round(ms / 60000);
+        const d0 = new Date(); d0.setHours(0, 0, 0, 0);
+        const days = Math.round((new Date(ts * 1000).setHours(0, 0, 0, 0) - d0) / 86400000);
+        if (mins < 180) return mins < 60 ? `in ${mins} Min` : `in ${Math.floor(mins / 60)} Std ${mins % 60} Min`;
+        if (days === 0) return 'Heute';
+        if (days === 1) return 'Morgen';
+        return `in ${days} Tagen`;
+    }
+    function paneLast(m) {
+        const when = m.live ? 'läuft gerade' : new Date(m.kickoff * 1000).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        const verdict = m.live ? 'LIVE' : { win: 'Sieg', draw: 'Remis', loss: 'Niederlage' }[m.outcome] || '';
+        return `<div class="fcm-pane ${m.live ? 'live' : 'o-' + (m.outcome || 'none')}" aria-label="${m.live ? 'Aktuelles' : 'Letztes'} Spiel: ${esc(clean(m.home.name))} ${m.goalsHome} zu ${m.goalsAway} ${esc(clean(m.away.name))}">
+            <div class="fcm-score-top"><span>${m.live ? 'Aktuelles Spiel' : 'Letztes Spiel'}</span><span>${esc(when)}</span></div>
+            <div class="fcm-score-row">${team(m.home, m.weAreHome)}<span class="fcm-goals"><b>${m.goalsHome}</b><i>:</i><b>${m.goalsAway}</b></span>${team(m.away, !m.weAreHome)}</div>
+            <div class="fcm-score-bottom"><span class="fcm-verdict">${verdict}${m.extra ? ' ' + esc(m.extra) : ''}</span><span>${esc(compOf(m))}</span></div>
+        </div>`;
+    }
+    function paneNext(n) {
+        const d = new Date(n.kickoff * 1000);
+        const when = d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' · ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        const hhmm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }).split(':');
+        return `<div class="fcm-pane o-next" aria-label="Nächstes Spiel: ${esc(clean(n.home.name))} gegen ${esc(clean(n.away.name))}, ${esc(when)}">
+            <div class="fcm-score-top"><span>Nächstes Spiel</span><span>${esc(when)}</span></div>
+            <div class="fcm-score-row">${team(n.home, n.weAreHome)}<span class="fcm-goals fcm-kick"><b>${hhmm[0]}</b><i>:</i><b>${hhmm[1]}</b></span>${team(n.away, !n.weAreHome)}</div>
+            <div class="fcm-score-bottom"><span class="fcm-verdict">${esc(countdown(n.kickoff))}</span><span>${esc(compOf(n))}</span></div>
+        </div>`;
+    }
+    function panes() {
+        if (!data) return [];
+        const out = [];
+        if (data.match) out.push(paneLast(data.match));
+        if (data.next && !(data.match && data.match.live)) out.push(paneNext(data.next));   // during a match: only the live score
+        return out;
+    }
+    function show(i, animate) {
+        const list = board.querySelectorAll('.fcm-pane');
+        if (!list.length) return;
+        view = i % list.length;
+        list.forEach((p, k) => p.classList.toggle('on', k === view));
+        board.querySelectorAll('.fcm-dot').forEach((p, k) => p.classList.toggle('on', k === view));
+        if (animate) { board.classList.remove('flip'); void board.offsetWidth; board.classList.add('flip'); }
+    }
+    function startRotation() {
+        clearInterval(rotateTimer);
+        if (board.querySelectorAll('.fcm-pane').length > 1) rotateTimer = setInterval(() => { if (!document.hidden) show(view + 1, true); }, ROTATE_MS);
+    }
+    function renderScore(d) {
         if (!board) return;
-        if (!m) { board.hidden = true; board.innerHTML = ''; lastSig = ''; return; }
-        const sig = JSON.stringify(m);
+        data = d && (d.match || d.next) ? d : null;
+        const list = panes();
+        if (!list.length) { board.hidden = true; board.innerHTML = ''; lastSig = ''; clearInterval(rotateTimer); return; }
+        const sig = JSON.stringify(data) + new Date().toDateString();
         if (sig === lastSig) { board.hidden = false; return; }
         lastSig = sig;
-        const day = new Date(m.kickoff * 1000);
-        const when = m.live ? 'läuft gerade' : day.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
-        const verdict = m.live ? 'LIVE' : { win: 'Sieg', draw: 'Remis', loss: 'Niederlage' }[m.outcome] || '';
-        const team = (t, us) => {
-            const full = clean(t.name) || t.short, short = clean(t.short) || full;
-            return `<span class="fcm-team${us ? ' us' : ''}"><span class="full">${esc(full)}</span><span class="short">${esc(short)}</span></span>`;
-        };
-        const comp = [clean(m.competition), m.round].filter(Boolean).join(' · ');
-        board.className = `fcm-score ${m.live ? 'live' : 'o-' + (m.outcome || 'none')}`;
-        board.innerHTML = `
-            <div class="fcm-score-top"><span>${m.live ? 'Aktuelles Spiel' : 'Letztes Spiel'}</span><span>${esc(when)}</span></div>
-            <div class="fcm-score-row">
-                ${team(m.home, m.weAreHome)}
-                <span class="fcm-goals"><b>${m.goalsHome}</b><i>:</i><b>${m.goalsAway}</b></span>
-                ${team(m.away, !m.weAreHome)}
-            </div>
-            <div class="fcm-score-bottom"><span class="fcm-verdict">${verdict}${m.extra ? ' ' + esc(m.extra) : ''}</span><span>${esc(comp)}</span></div>`;
-        board.setAttribute('aria-label', `${m.live ? 'Aktuelles' : 'Letztes'} Spiel: ${clean(m.home.name)} ${m.goalsHome} zu ${m.goalsAway} ${clean(m.away.name)}`);
+        board.className = 'fcm-score';
+        board.innerHTML = list.join('') + (list.length > 1 ? `<div class="fcm-dots">${list.map(() => '<i class="fcm-dot"></i>').join('')}</div>` : '');
         board.hidden = false;
+        show(Math.min(view, list.length - 1), false);
+        startRotation();
     }
+    if (board) board.addEventListener('click', () => {           // tap: next board right away
+        if (board.querySelectorAll('.fcm-pane').length < 2) return;
+        show(view + 1, true);
+        startRotation();
+    });
     async function loadScore() {
         clearTimeout(scoreTimer);
         const a = app();
         if (!a || !a.classList.contains('theme-fcm')) { renderScore(null); return; }
-        let m = null;
+        let d = data;
         try {
             const res = await fetch(`${apiBase()}/club/last-match`, { cache: 'no-store' });
-            if (res.ok) m = (await res.json()).match || null;
-        } catch (e) { /* offline: keep what is shown */ if (lastSig) m = JSON.parse(lastSig); }
+            if (res.ok) { const j = await res.json(); d = { match: j.match || null, next: j.next || null }; }
+        } catch (e) { /* offline: keep what is shown */ }
         if (!a.classList.contains('theme-fcm')) { renderScore(null); return; }
-        renderScore(m);
-        scoreTimer = setTimeout(loadScore, m && m.live ? 90000 : 10 * 60000);
+        renderScore(d);
+        const live = d && d.match && d.match.live;
+        const soon = d && d.next && d.next.kickoff * 1000 - Date.now() < 15 * 60000;
+        scoreTimer = setTimeout(loadScore, live || soon ? 90000 : 10 * 60000);
     }
     function onTheme() { applyBg(); loadScore(); }
     document.addEventListener('mvb:theme', onTheme);

@@ -5956,9 +5956,9 @@ _last_match = _matchday.LastMatch(_matchday_get, load=lambda: _kv_get('club:last
 
 @app.route('/api/club/last-match')
 def club_last_match():
-    """Last result of the club (Blau-Weiß design); null when nothing is known."""
-    v = _last_match.get()
-    resp = jsonify({'match': v})
+    """Last result and next fixture of the club (Blau-Weiß design); null when nothing is known."""
+    v = _last_match.get() or {}
+    resp = jsonify({'match': v.get('match'), 'next': v.get('next')})
     resp.headers['Cache-Control'] = 'public, max-age=60'
     return resp
 
