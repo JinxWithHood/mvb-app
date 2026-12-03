@@ -2,7 +2,7 @@
 // - network-first for the app shell (updates arrive immediately)
 // - cache-first for images/fonts, never caches live API data
 // - Web Push: shows notifications from the server, opens the right tab on tap
-const CACHE_NAME = 'mvb-magdeburg-cache-v9-72';
+const CACHE_NAME = 'mvb-magdeburg-cache-v9-74';
 const CORE_URLS = [
   '/',
   '/index.html',
@@ -19,6 +19,7 @@ const CORE_URLS = [
   '/secret.js',
   '/fcm.js',
   '/formation.js',
+  '/wings-talk.js',
   '/offline.js',
   '/pin.js',
   '/stats.js',

@@ -301,6 +301,29 @@
     .then(async (r) => { const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || `Fehler ${r.status}`); return d; });
 
   const state = { lines: [], colors: {}, line: '', trip: null, span: 0, vrange: '90' };
+  // Nacht-Design (only if it is the active design in the app): she says something about the tram
+  function wingsReact(entry) {
+    let on = false;
+    try { on = localStorage.getItem('theme') === 'wings' && localStorage.getItem('wings_talk') !== 'off'; } catch (e) {}
+    if (!on || !entry) return;
+    const v = (entry.vehicles || []).map(String);
+    const pick = (a) => a[Math.floor(Math.random() * a.length)];
+    let line;
+    if (v.length > 1) line = pick([`Doppeltraktion! ${v.join(' + ')}. Groß, laut, perfekt.`, 'Zwei auf einmal? Gieriger Geschmack. Gefällt mir.']);
+    else if (/^14\d\d$/.test(v[0])) line = pick([`Ein Flexity. Du hast Geschmack.`, `${v[0]}. Schick, leise, neu. Fast so gut wie ich.`, 'Flexity notiert. Die Glänzenden mag ich.']);
+    else if (/^13\d\d$/.test(v[0])) line = pick([`Ein NGT8D. Alt, aber zäh. Wie wir.`, `${v[0]}. Der quietscht so schön in den Kurven.`, 'NGT8D. Ein Klassiker. Respekt.']);
+    else line = pick([`Wagen ${v[0] || '?'}. Notiert. Ich vergess nichts.`, 'Eingetragen. Ich behalt den im Auge.']);
+    let el = document.getElementById('wsay');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'wsay'; el.setAttribute('role', 'status');
+      el.style.cssText = 'position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%) translateY(20px);opacity:0;z-index:21;max-width:88vw;padding:11px 16px;border-radius:14px;background:#07060c;color:#f5e9ff;border:1px solid rgba(232,121,249,.5);box-shadow:0 0 26px -6px rgba(217,70,239,.6),0 10px 24px rgba(0,0,0,.35);font-weight:700;transition:opacity .3s,transform .3s;pointer-events:none';
+      document.body.appendChild(el);
+    }
+    el.textContent = '🖤 ' + line;
+    setTimeout(() => { el.style.opacity = '1'; el.style.transform = 'translateX(-50%) translateY(0)'; }, 700);
+    setTimeout(() => { el.style.opacity = '0'; el.style.transform = 'translateX(-50%) translateY(20px)'; }, 6200);
+  }
+
   let toastT = null;
   function toast(msg, err) {
     const t = $('toast');
@@ -509,6 +532,7 @@
         note: $('fNote').value.trim() }) });
       toast(`Eingetragen: Linie ${d.entry.line} · Wagen ${d.entry.vehicles.join(' + ')} ✔`);
       rememberWagons(d.entry.vehicles);
+      wingsReact(d.entry);
       resetWagons(); $('fNote').value = ''; $('fKurs').value = ''; $('fStop').value = ''; state.trip = null; refreshLive();
       loadRecent();
     } catch (e) { toast(e.message, true); }

@@ -585,8 +585,32 @@
             + (text ? `<p class="dz-text">${escapeHtml(text)}</p>` : '') + '</div>';
     }
 
+    // a jagged line along the street: small sideways kinks every ~18 m (always the same for the same street)
+    function crackPath(run) {
+        const out = [run[0]];
+        let seed = 17;
+        const rnd = () => { seed = (seed * 9301 + 49297) % 233280; return seed / 233280; };
+        for (let i = 1; i < run.length; i++) {
+            const [a0, o0] = run[i - 1], [a1, o1] = run[i];
+            const dy = (a1 - a0) * M_LAT, dx = (o1 - o0) * M_LON, len = Math.hypot(dx, dy);
+            const n = Math.max(1, Math.round(len / 18));
+            for (let k = 1; k <= n; k++) {
+                const t = k / n;
+                let la = a0 + (a1 - a0) * t, lo = o0 + (o1 - o0) * t;
+                if (k < n && len > 0) {
+                    const off = (rnd() - 0.5) * 9;            // metres to the side
+                    la += (dx / len) * off / M_LAT;
+                    lo += (-dy / len) * off / M_LON;
+                }
+                out.push([la, lo]);
+            }
+        }
+        return out;
+    }
+
     function drawDisruptions(items) {
-        const sig = JSON.stringify(items.map(it => [it.id, it.lines, it.detour, it.closed, it.pins])) + (lowQ ? 'L' : 'H');
+        const crack = theme === 'wings' && !lowQ;          // Nacht-Design: a closed street is a violet crack
+        const sig = JSON.stringify(items.map(it => [it.id, it.lines, it.detour, it.closed, it.pins])) + (lowQ ? 'L' : 'H') + (crack ? 'W' : '');
         disr.items = items;
         if (sig === disr.sig && disr.layer) return;
         disr.sig = sig;
@@ -598,6 +622,16 @@
             // the closed street (from the message, looked up in OpenStreetMap)
             Object.entries(it.closed || {}).forEach(([street, runs]) => runs.forEach(run => {
                 if (run.length < 2) return;
+                if (crack) {
+                    const jag = crackPath(run);
+                    L.polyline(jag, { pane: 'disruptions', color: '#d946ef', weight: 12, opacity: 0.45, lineCap: 'round', lineJoin: 'miter', interactive: false, className: 'dz-crack-glow', ...rend }).addTo(g);
+                    L.polyline(jag, { pane: 'disruptions', color: '#0b0510', weight: 5.5, opacity: 0.95, lineCap: 'round', lineJoin: 'miter', interactive: false, ...rend }).addTo(g);
+                    L.polyline(jag, { pane: 'disruptions', color: '#f5d0fe', weight: 2, opacity: 0.95, lineCap: 'round', lineJoin: 'miter', interactive: false, className: 'dz-crack', ...rend }).addTo(g);
+                    L.polyline(run, { pane: 'disruptions', color: '#000', weight: 16, opacity: 0, interactive: true, ...rend })
+                        .bindTooltip(`${escapeHtml(street)} gesperrt`, { sticky: true, className: 'map-tooltip' })
+                        .bindPopup(popup, { maxWidth: 300, className: 'dz-popup' }).addTo(g);
+                    return;
+                }
                 if (!lowQ) L.polyline(run, { pane: 'disruptions', color: '#fff', weight: 9, opacity: 0.7, lineCap: 'round', interactive: false, ...rend }).addTo(g);
                 L.polyline(run, { pane: 'disruptions', color: '#dc2626', weight: 6, opacity: 0.95, dashArray: '1 10', lineCap: 'round', interactive: true, ...rend })
                     .bindTooltip(`${escapeHtml(street)} gesperrt`, { sticky: true, className: 'map-tooltip' })
@@ -2045,7 +2079,9 @@
     LiveMap.focusLine = (key) => setLineFocus(key);
 
     LiveMap.setTheme = function (t) {
+        const wasWings = theme === 'wings';
         theme = t || 'light';
+        if (wasWings !== (theme === 'wings') && map && disr.items) drawDisruptions(disr.items);
         const shell = document.querySelector('.map-shell');
         if (shell) shell.setAttribute('data-theme', theme);
         if (tileLayer) tileLayer.setUrl(tileUrl('base'));

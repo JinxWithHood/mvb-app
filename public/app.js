@@ -372,6 +372,16 @@ document.addEventListener('DOMContentLoaded', () => {
     const THEME_META_COLORS = { light: '#018e4a', dark: '#041c10', jinx: '#10081e', fif: '#04382f', wings: '#07060c', fcm: '#0a1d4a' };
     const themeIconSvg = (id) => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
 
+    // what you do, for the Nacht-Design (she comments on it) – nothing is sent in other designs
+    function mvbAct(type, detail) {
+        if (currentTheme !== 'wings') return;
+        try { document.dispatchEvent(new CustomEvent('mvb:act', { detail: Object.assign({ type }, detail || {}) })); } catch (e) { /* ignore */ }
+    }
+    function heroViewNow() {
+        const v = appContainer.getAttribute('data-view') || 'home';
+        return v === 'departures' && currentPlanView === 'routes' ? 'connections' : v;
+    }
+
     function applyTheme(theme) {
         if (!['light', 'dark', 'jinx', 'fif', 'wings', 'fcm'].includes(theme)) theme = 'light';
         currentTheme = theme;
@@ -386,6 +396,7 @@ document.addEventListener('DOMContentLoaded', () => {
         tellSkin(theme);
         document.body.setAttribute('data-theme', theme);
         document.dispatchEvent(new CustomEvent('mvb:theme', { detail: theme }));
+        try { updateHeroTexts(heroViewNow()); } catch (e) { /* first call: not ready yet */ }
 
         if (theme === 'light') {
             if (themeToggleBtn) themeToggleBtn.innerHTML = themeIconSvg('i-moon');
@@ -851,6 +862,20 @@ document.addEventListener('DOMContentLoaded', () => {
         if (clean.length >= JINX_LEN && (await sha256Hex(clean.slice(-JINX_LEN))) === JINX_HASH) {
             clearField(t); t.blur(); triggerJinxExplosion(); return;
         }
+        // Nacht-Design only: GEBURTSTAGTT.MM. stores the birthday (after typing stops)
+        if (currentTheme === 'wings') {
+            const bm = /^geburtstag(\d{1,2})\.(\d{1,2})\.?$/.exec(clean);
+            if (bm) {
+                stepTimer = setTimeout(() => {
+                    const again = /^geburtstag(\d{1,2})\.(\d{1,2})\.?$/.exec(cleanSecret(t.value));
+                    if (!again || currentTheme !== 'wings' || !window.MVBWingsTalk) return;
+                    clearField(t); t.blur();
+                    window.MVBWingsTalk.setBirthday(again[1], again[2]);
+                    updateHeroTexts(heroViewNow());
+                }, 1100);
+                return;
+            }
+        }
         const stage = wingsStage();
         const hash = await sha256Hex(clean);
         if (stage === 2 && hash === WINGS_STEPS[2]) {                 // third word, after the other two
@@ -1249,11 +1274,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     const HERO_TEXTS = {
-        home: () => ({
-            eyebrow: `${getGreeting()} 👋`,
-            title: 'Wohin geht\'s heute?',
-            sub: 'Live-Abfahrten, Verbindungen und Störungen für Magdeburg — werbefrei und in Echtzeit.'
-        }),
+        home: () => {
+            const wt = currentTheme === 'wings' && window.MVBWingsTalk;      // Nacht-Design: her line instead
+            return {
+                eyebrow: wt && wt.isBirthday() ? 'Alles Gute 🖤' : `${getGreeting()} 👋`,
+                title: 'Wohin geht\'s heute?',
+                sub: wt ? wt.heroLine() : 'Live-Abfahrten, Verbindungen und Störungen für Magdeburg — werbefrei und in Echtzeit.'
+            };
+        },
         departures: () => ({
             eyebrow: 'Live-Abfahrtstafel',
             title: 'Abfahrten',
@@ -1331,6 +1359,7 @@ document.addEventListener('DOMContentLoaded', () => {
             clearInterval(connectionStopsInterval);
             connectionStopsInterval = null;
         }
+        if (appContainer.getAttribute('data-view') !== targetTabId) mvbAct('tab', { tab: targetTabId });
         appContainer.setAttribute('data-view', targetTabId);
         updateHeroTexts(targetTabId === 'departures' && currentPlanView === 'routes' ? 'connections' : targetTabId);
 
@@ -1782,6 +1811,7 @@ document.addEventListener('DOMContentLoaded', () => {
             departuresStaleAt = 0;
             departuresLoading.hidden = true;
             renderDepartures(departuresCache, silent);
+            if (!silent) mvbAct('departures', { deps: data });
             updateBoardHeader();
             if (window.MVBOffline) {
                 window.MVBOffline.save('dep', currentStation.id, data, { now: isNowModeActive, date: dateVal, time: timeVal, duration: durationVal, name: currentStation.name });
@@ -2476,6 +2506,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function handleItemSelection(dep) {
         activeJourneyData = dep;
+        mvbAct('journey', { dep });
         
         if (isDesktopLayout()) {
             openJourneyDesktopPanel(dep);
