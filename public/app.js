@@ -1811,7 +1811,7 @@ document.addEventListener('DOMContentLoaded', () => {
             departuresStaleAt = 0;
             departuresLoading.hidden = true;
             renderDepartures(departuresCache, silent);
-            if (!silent) mvbAct('departures', { deps: data });
+            if (!silent) mvbAct('departures', { deps: data, station: currentStation && currentStation.name });
             updateBoardHeader();
             if (window.MVBOffline) {
                 window.MVBOffline.save('dep', currentStation.id, data, { now: isNowModeActive, date: dateVal, time: timeVal, duration: durationVal, name: currentStation.name });
