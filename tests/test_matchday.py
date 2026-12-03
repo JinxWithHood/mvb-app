@@ -7,8 +7,8 @@ import matchday
 NOW = 1764500000  # 2025-11-30
 
 
-def m(t1, t2, utc, res=None, done=True, league='2. Fußball-Bundesliga 2025/2026', group='14. Spieltag'):
-    return {'team1': {'teamName': t1, 'shortName': t1.split()[-1]}, 'team2': {'teamName': t2, 'shortName': t2.split()[-1]},
+def m(t1, t2, utc, res=None, done=True, league='2. Fußball-Bundesliga 2025/2026', group='14. Spieltag', short='bl2'):
+    return {'leagueShortcut': short, 'team1': {'teamName': t1, 'shortName': t1.split()[-1]}, 'team2': {'teamName': t2, 'shortName': t2.split()[-1]},
             'matchDateTimeUTC': utc, 'matchIsFinished': done, 'leagueName': league, 'group': {'groupName': group},
             'matchResults': res or []}
 
@@ -35,6 +35,27 @@ class NextTests(unittest.TestCase):
         out = matchday.LastMatch(lambda url: data).get()
         self.assertEqual(out['match']['outcome'], 'win')
         self.assertEqual(out['next']['home']['name'], 'Hertha BSC')
+
+
+class FanCopyTests(unittest.TestCase):
+    # real case: a fan copy "bl2h" had Wolfsburg–Magdeburg on Saturday 15:30, the real one is Sunday 13:30
+    def test_placeholder_schedule_ignored(self):
+        data = [
+            m('1. FC Magdeburg', 'Energie Cottbus', '2025-11-29T12:30:00Z', END(2, 1)),
+            m('1. FC Magdeburg', 'Energie Cottbus', '2025-11-30T09:30:00Z', done=False, short='bl2h'),   # would look "live"
+            m('VfL Wolfsburg', '1. FC Magdeburg', '2025-12-05T14:30:00Z', done=False, short='bl2h'),
+            m('VfL Wolfsburg', '1. FC Magdeburg', '2025-12-06T12:30:00Z', done=False, short='bl2'),
+            m('VfL Wolfsburg', '1. FC Magdeburg', '2025-12-01T12:00:00Z', done=False, short='dsc'),
+        ]
+        last, nxt = matchday.pick(data, NOW), matchday.pick_next(data, NOW)
+        self.assertFalse(last['live'])
+        self.assertEqual(last['outcome'], 'win')
+        self.assertEqual(nxt['kickoff'], 1765024200)        # 2025-12-06 12:30 UTC
+
+    def test_cup_league_with_results_counts(self):
+        data = [m('1. FC Magdeburg', 'X', '2025-11-29T12:30:00Z', END(1, 0), short='dfbp26'),
+                m('Y', '1. FC Magdeburg', '2099-01-01T12:00:00Z', done=False, short='dfbp26')]
+        self.assertIsNotNone(matchday.pick_next(data, NOW))
 
 
 class PickTests(unittest.TestCase):

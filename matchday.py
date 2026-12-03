@@ -43,12 +43,26 @@ def _team(t):
     return {'name': t.get('teamName') or '', 'short': t.get('shortName') or t.get('teamName') or ''}
 
 
+# OpenLigaDB also holds fan-made copies of the schedule (e.g. "bl2h", club leagues like "dsc") with
+# placeholder kick-off times that are never updated. Only leagues that are actually kept up to date count:
+# the official ones, plus any league in which our matches really got results.
+OFFICIAL = {'bl1', 'bl2', 'bl3', 'dfb', 'dfbpokal', 'pokal'}
+
+
+def _trusted(matches):
+    good = set(OFFICIAL)
+    for m in matches or []:
+        if isinstance(m, dict) and m.get('matchIsFinished') and _score(m) and (_is_us(m.get('team1')) or _is_us(m.get('team2'))):
+            good.add((m.get('leagueShortcut') or '').lower())
+    return [m for m in matches or [] if isinstance(m, dict) and (m.get('leagueShortcut') or '').lower() in good]
+
+
 def pick(matches, now=None):
     """The latest finished match of the club – or the one running right now."""
     now = now or time.time()
     ours = []
-    for m in matches or []:
-        if not isinstance(m, dict) or not (_is_us(m.get('team1')) or _is_us(m.get('team2'))):
+    for m in _trusted(matches):
+        if not (_is_us(m.get('team1')) or _is_us(m.get('team2'))):
             continue
         ts = _ts(m)
         if ts is None or ts > now:
@@ -81,8 +95,8 @@ def pick_next(matches, now=None):
     """The club's next match that has not started yet."""
     now = now or time.time()
     best = None
-    for m in matches or []:
-        if not isinstance(m, dict) or m.get('matchIsFinished'):
+    for m in _trusted(matches):
+        if m.get('matchIsFinished'):
             continue
         if not (_is_us(m.get('team1')) or _is_us(m.get('team2'))):
             continue
