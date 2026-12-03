@@ -554,8 +554,57 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // at night (22–5 Uhr) the Wings skin gets more intense: more fog, more feathers, eyes in the header
     let nightTimer = null, nightOn = null;
-    function isNight() { const h = new Date().getHours(); return h >= 22 || h < 5; }
+    function isNight() { const h = new Date().getHours(); return h >= 21 || h < 5; }
+
+    // Wings: the background follows the time of day – darker minute by minute in the evening, deepest
+    // ("she stays in the shadow") from midnight to 5, then dawn with a short warm glimmer. No jumps.
+    const DUSK = [[0, 1], [300, 1], [420, 0], [1020, 0], [1260, 0.5], [1440, 1]];   // [minute of day, darkness]
+    function duskLevel(min) {
+        for (let i = 1; i < DUSK.length; i++) {
+            const [m1, d1] = DUSK[i], [m0, d0] = DUSK[i - 1];
+            if (min <= m1) { const t = (min - m0) / (m1 - m0); return d0 + (d1 - d0) * (t * t * (3 - 2 * t)); }
+        }
+        return 1;
+    }
+    function wingsDusk() {
+        let layer = document.getElementById('wingsDusk');
+        if (currentTheme !== 'wings') {
+            if (layer) layer.remove();
+            appContainer.classList.remove('wings-deep');
+            appContainer.style.removeProperty('--wd');
+            return;
+        }
+        const now = new Date();
+        const forced = parseFloat(localStorage.getItem('wings_dusk_test'));      // for testing: 0…1
+        const min = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+        const d = Number.isFinite(forced) ? Math.max(0, Math.min(1, forced)) : duskLevel(min);
+        const dawn = Number.isFinite(forced) ? 0 : (min > 300 && min < 450 ? Math.sin(Math.PI * (min - 300) / 150) : 0);   // 5:00–7:30
+        if (!layer) {
+            layer = document.createElement('div');
+            layer.id = 'wingsDusk';
+            layer.className = 'wings-dusk';
+            layer.setAttribute('aria-hidden', 'true');
+            layer.innerHTML = '<i class="wd-shade"></i><i class="wd-dawn"></i><i class="wd-eyes"></i>';
+            appContainer.insertBefore(layer, appContainer.firstChild);
+        }
+        // where her face is: the picture is drawn "center top / cover" (1376 × 768)
+        const w = window.innerWidth, h = window.innerHeight, sc = Math.max(w / 1376, h / 768);
+        const ox = (w - 1376 * sc) / 2;
+        const st = appContainer.style;
+        st.setProperty('--wd', d.toFixed(3));
+        st.setProperty('--wdawn', dawn.toFixed(3));
+        st.setProperty('--wfx', `${Math.round(ox + 693 * sc)}px`);
+        st.setProperty('--wfy', `${Math.round(352 * sc)}px`);
+        st.setProperty('--we1x', `${Math.round(ox + 646 * sc)}px`);
+        st.setProperty('--we2x', `${Math.round(ox + 741 * sc)}px`);
+        st.setProperty('--wey', `${Math.round(342 * sc)}px`);
+        st.setProperty('--wes', `${Math.max(10, Math.round(26 * sc))}px`);
+        appContainer.classList.toggle('wings-deep', d >= 0.75);
+    }
+    window.addEventListener('resize', () => { if (currentTheme === 'wings') wingsDusk(); }, { passive: true });
+
     function wingsNight() {
+        wingsDusk();
         const on = currentTheme === 'wings' && (isNight() || localStorage.getItem('wings_night') === 'force');
         if (on !== nightOn) {
             nightOn = on;
