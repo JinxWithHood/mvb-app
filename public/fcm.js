@@ -133,9 +133,9 @@
     }
     function paneNext(n) {
         const d = new Date(n.kickoff * 1000);
-        const when = d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' }) + ' · ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        const when = d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });   // the time is on the LEDs
         const hhmm = d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }).split(':');
-        return `<div class="fcm-pane o-next" aria-label="Nächstes Spiel: ${esc(clean(n.home.name))} gegen ${esc(clean(n.away.name))}, ${esc(when)}">
+        return `<div class="fcm-pane o-next" aria-label="Nächstes Spiel: ${esc(clean(n.home.name))} gegen ${esc(clean(n.away.name))}, ${esc(when)} um ${hhmm.join(':')} Uhr">
             <div class="fcm-score-top"><span>Nächstes Spiel</span><span>${esc(when)}</span></div>
             <div class="fcm-score-row">${team(n.home, n.weAreHome)}<span class="fcm-goals fcm-kick"><b>${hhmm[0]}</b><i>:</i><b>${hhmm[1]}</b></span>${team(n.away, !n.weAreHome)}</div>
             <div class="fcm-score-bottom"><span class="fcm-verdict">${esc(countdown(n.kickoff))}</span><span>${esc(compOf(n))}</span></div>
