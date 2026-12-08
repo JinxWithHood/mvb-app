@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=16.4">
+  <link rel="stylesheet" href="styles.css?v=16.5">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -294,6 +294,7 @@
                   <p>Dein werbefreier, privater Begleiter für Bus &amp; Bahn in Magdeburg — eigenständig und unabhängig entwickelt.</p>
                 </div>
                 <section class="pin-card glass-card" id="pinCard" aria-label="Angepinnte Fahrt" hidden></section>
+                <section class="nearby-card glass-card" id="nearbyCard" aria-label="Nächste Haltestelle" hidden></section>
                 <div class="home-grid">
                   <button type="button" class="install-banner glass-card" data-install-app hidden>
                     <img src="assets/icon-96.png" alt="" class="install-banner-icon">
@@ -1065,7 +1066,7 @@
   <script src="push.js?v=8.2"></script>
   <script src="settings.js?v=1.3"></script>
   <script src="offline.js?v=1.0"></script>
-  <script src="app.js?v=11.9"></script>
+  <script src="app.js?v=12.0"></script>
   <script src="formation.js?v=2.0"></script>
   <script src="routes.js?v=1.5"></script>
   <script src="secret.js?v=3.3"></script>
@@ -1073,6 +1074,7 @@
   <script src="pin.js?v=1.2"></script>
   <script src="stats.js?v=1.8"></script>
   <script src="wings-talk.js?v=1.2"></script>
+  <script src="nearby.js?v=1.0"></script>
   <script>
     // Failsafe: if the app script never took over the loading screen (e.g. a crash), remove it after 8 s.
     // Otherwise the app itself decides – it only leaves the screen once the server answers (or shows an error).

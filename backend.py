@@ -1215,6 +1215,65 @@ def search_station():
 _stop_id_cache = {}
 
 
+_nearby_cache = {}
+
+
+def _dist_m(lat1, lon1, lat2, lon2):
+    import math
+    p = math.pi / 180
+    a = (math.sin((lat2 - lat1) * p / 2) ** 2
+         + math.cos(lat1 * p) * math.cos(lat2 * p) * math.sin((lon2 - lon1) * p / 2) ** 2)
+    return 12742000 * math.asin(math.sqrt(a))
+
+
+@app.route('/api/nearby')
+def nearby_stops():
+    """Nächste Haltestellen zu einem Standort (nur für die Suche, wird nicht gespeichert)."""
+    try:
+        lat, lon = float(request.args.get('lat')), float(request.args.get('lon'))
+    except (TypeError, ValueError):
+        return jsonify({'error': 'lat/lon fehlt'}), 400
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return jsonify({'error': 'lat/lon ungültig'}), 400
+    key = (round(lat, 3), round(lon, 3))                    # ~100 m cells
+    hit = _nearby_cache.get(key)
+    if hit and time.time() - hit[0] < 600:
+        raw = hit[1]
+    else:
+        raw = []
+        try:
+            from pyhafas.types.nearby import LatLng
+            near = (nasa_client or oebb_client).nearby(LatLng(lat, lon), max_walking_distance=2000, max_locations=20)
+            for st in near or []:
+                if getattr(st, 'id', None) and getattr(st, 'latitude', None) is not None:
+                    raw.append({'id': str(st.id), 'name': st.name, 'lat': st.latitude, 'lon': st.longitude})
+        except Exception as ex:
+            print(f"[WARN] nearby: {ex}")
+            return jsonify({'error': 'Haltestellen in der Nähe gerade nicht abrufbar'}), 502
+        if len(_nearby_cache) > 2000:
+            _nearby_cache.clear()
+        _nearby_cache[key] = (time.time(), raw)
+    out, seen = [], set()
+    for st in raw:
+        d = _dist_m(lat, lon, st['lat'], st['lon'])
+        out.append(dict(st, dist=int(round(d)), walk=max(1, int(round(d * 1.25 / 80)))))   # ~4.8 km/h, streets aren't straight
+    out.sort(key=lambda x: x['dist'])
+    res = []
+    for st in out:
+        k = st['id']
+        if k in seen:
+            continue
+        seen.add(k)
+        res.append(st)
+    try:
+        n = max(1, min(10, int(request.args.get('n', 5))))
+    except ValueError:
+        n = 5
+    resp = jsonify({'stops': res[:n]})
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
 @app.route('/api/stop-id')
 def stop_id_for_map():
     """Live map: the HAFAS station behind a stop sign (name + position) – for its departures."""

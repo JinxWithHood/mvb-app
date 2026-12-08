@@ -2187,6 +2187,15 @@ document.addEventListener('DOMContentLoaded', () => {
         const list = [...recent, ...popular.filter(s => !recentIds.has(String(s.id)))].slice(0, 7);
 
         wrap.innerHTML = `<span class="quick-stations-label"><svg class="ico" aria-hidden="true"><use href="#${isRecent ? 'i-history' : 'i-star'}"/></svg>${isRecent ? 'Zuletzt' : 'Beliebt'}</span>`;
+        if ('geolocation' in navigator) {                 // the nearest stop, right away
+            const near = document.createElement('button');
+            near.type = 'button';
+            near.className = 'quick-station-chip nearby-chip';
+            near.innerHTML = '<svg class="ico" aria-hidden="true"><use href="#i-locate"/></svg>In der Nähe';
+            near.title = 'Nächste Haltestelle';
+            near.addEventListener('click', () => { if (window.MVBNearby) window.MVBNearby.useNearest(near); });
+            wrap.appendChild(near);
+        }
         list.forEach(st => {
             const btn = document.createElement('button');
             btn.type = 'button';
