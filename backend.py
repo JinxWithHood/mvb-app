@@ -1241,14 +1241,18 @@ def nearby_stops():
         raw = hit[1]
     else:
         raw = []
-        try:
-            from pyhafas.types.nearby import LatLng
-            near = (nasa_client or oebb_client).nearby(LatLng(lat, lon), max_walking_distance=2000, max_locations=20)
-            for st in near or []:
-                if getattr(st, 'id', None) and getattr(st, 'latitude', None) is not None:
-                    raw.append({'id': str(st.id), 'name': st.name, 'lat': st.latitude, 'lon': st.longitude})
-        except Exception as ex:
-            print(f"[WARN] nearby: {ex}")
+        from pyhafas.types.nearby import LatLng
+        for client in [c for c in (nasa_client, oebb_client) if c]:      # second source if the first doesn't answer
+            try:
+                near = client.nearby(LatLng(lat, lon), max_walking_distance=2000, max_locations=20)
+                for st in near or []:
+                    if getattr(st, 'id', None) and getattr(st, 'latitude', None) is not None:
+                        raw.append({'id': str(st.id), 'name': st.name, 'lat': st.latitude, 'lon': st.longitude})
+            except Exception as ex:
+                print(f"[WARN] nearby: {ex}")
+            if raw:
+                break
+        if not raw:
             return jsonify({'error': 'Haltestellen in der Nähe gerade nicht abrufbar'}), 502
         if len(_nearby_cache) > 2000:
             _nearby_cache.clear()
