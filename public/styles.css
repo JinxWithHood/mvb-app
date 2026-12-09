@@ -10514,3 +10514,8 @@ html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !importa
 .board-follow[hidden] { display: none; }
 .board-follow .ico { width: 12px; height: 12px; }
 @media (prefers-reduced-motion: reduce) { .nearby-chip.busy .ico, .nearby-chip.on .ico { animation: none; } }
+
+/* Karte: Fahrzeuge ein/aus (Liniennetz bleibt) */
+.map-veh-toggle .eye-off { display: none; }
+.map-veh-toggle:not(.active) .eye-off { display: inline; }
+.map-veh-toggle .ico { fill: none; }

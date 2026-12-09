@@ -55,6 +55,8 @@
     const tripCache = new Map();   // id -> {ts, trip, prep}
     const tripLoading = new Map(); // id -> promise
     const filters = { tram: true, bus: true, train: false };
+    // "Fahrzeuge" off: only the network (lines, stops, disruptions) stays on the map
+    let showVehicles = (() => { try { return localStorage.getItem('map_vehicles') !== 'off'; } catch (e) { return true; } })();
     let focus = null;              // {kind:'line'|'trip', ...}
     let delayMode = false;         // colour vehicles by punctuality
     try { delayMode = localStorage.getItem('map_delay_mode') === '1'; } catch (e) { /* ignore */ }
@@ -1188,7 +1190,7 @@
     }
 
     function isVisible(st) {
-        return !!filters[vehicleGroup(st.data.type)];
+        return showVehicles && !!filters[vehicleGroup(st.data.type)];
     }
 
     function refreshVehicleVisibility() {
@@ -1922,6 +1924,22 @@
                 rebuildLegend();
             });
         });
+        const vBtn = $('mapVehBtn');
+        if (vBtn) {
+            const sync = () => {
+                vBtn.classList.toggle('active', showVehicles);
+                vBtn.setAttribute('aria-pressed', String(showVehicles));
+                const shell = vBtn.closest('.map-shell');
+                if (shell) shell.classList.toggle('map-no-veh', !showVehicles);
+            };
+            sync();
+            vBtn.addEventListener('click', () => {
+                showVehicles = !showVehicles;
+                try { localStorage.setItem('map_vehicles', showVehicles ? 'on' : 'off'); } catch (e) { /* ignore */ }
+                sync();
+                refreshVehicleVisibility();
+            });
+        }
         const dBtn = $('mapDelayBtn');
         if (dBtn) dBtn.addEventListener('click', () => setDelayMode(!delayMode));
         const qBtn = $('mapQualityBtn');
