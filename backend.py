@@ -3639,6 +3639,35 @@ def get_line_shapes():
     return jsonify({'lines': out, 'pending': len(jobs), 'building': _line_shapes_worker['running']})
 
 
+_netimg_cache = {}
+
+
+@app.route('/api/liniennetz.png')
+def liniennetz_png():
+    """Das Liniennetz als Bild, ohne Fahrzeuge. ?nur=bus|tram, ?dunkel=1"""
+    import netimage
+    kind = (request.args.get('nur') or 'all').lower()
+    kind = {'bus': 'bus', 'busse': 'bus', 'tram': 'tram', 'strassenbahn': 'tram', 'straßenbahn': 'tram'}.get(kind, 'all')
+    dark = request.args.get('dunkel') in ('1', 'true', 'ja')
+    key = (kind, dark)
+    hit = _netimg_cache.get(key)
+    if hit and time.time() - hit[0] < 600:
+        png = hit[1]
+    else:
+        lines = (get_line_shapes().get_json() or {}).get('lines') or []
+        try:
+            png = netimage.render(lines, kind=kind, dark=dark)
+        except Exception as ex:
+            print(f"[WARN] Liniennetz-Bild: {ex}")
+            return jsonify({'error': 'Bild konnte nicht erstellt werden'}), 500
+        if lines:
+            _netimg_cache[key] = (time.time(), png)
+    resp = app.response_class(png, mimetype='image/png')
+    resp.headers['Cache-Control'] = 'public, max-age=300'
+    resp.headers['Content-Disposition'] = f'inline; filename="liniennetz-magdeburg{"-" + kind if kind != "all" else ""}.png"'
+    return resp
+
+
 # ===================================================================
 #  WEB PUSH  (real push notifications, also when the app is closed)
 #  - VAPID (RFC 8292) + aes128gcm payload encryption (RFC 8291)
