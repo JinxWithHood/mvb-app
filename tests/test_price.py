@@ -63,6 +63,22 @@ class HafasFareTests(unittest.TestCase):
         self.assertEqual((p['ticket'], p['amount']), ('Flexpreis – Erwachsener', 42.9))
         self.assertEqual(len(p['options']), 2)
 
+    def test_insa_only_total_price(self):
+        # what INSA really answers (10.12.2026, Magdeburg Hbf -> Leipzig Hbf): fare names without prices + totalPrice
+        insa = {'trfRes': {'statusCode': 'OK', 'fareSetL': [{'desc': None, 'fareL': [
+            {'name': 'Super Sparpreis 2. Klasse', 'prc': None}, {'name': 'Sparpreis 2. Klasse', 'prc': None},
+            {'name': 'Flexpreis 2. Klasse', 'prc': None}]}], 'totalPrice': {'amount': 3599, 'currency': 'EUR'}},
+            'ovw': [{'fareSetX': 0, 'fareX': 0, 'type': 'F'}]}
+        p = b._hafas_fares(insa)
+        self.assertEqual((p['amount'], p['ticket'], p['fromPrice']), (35.99, 'Super Sparpreis 2. Klasse', True))
+        self.assertEqual([o['name'] for o in p['options']], ['Sparpreis 2. Klasse', 'Flexpreis 2. Klasse'])
+        self.assertIsNone(b._hafas_fares({'trfRes': {'statusCode': 'OK', 'msgL': []}}))
+
+    def test_price_in_other_fields(self):
+        self.assertEqual(b._fare_cents({'price': {'amount': 4290}}), 4290)
+        self.assertEqual(b._fare_cents({'prcS': '42,90 €'}), 4290)
+        self.assertIsNone(b._fare_cents({'prc': None}))
+
     def test_nothing_usable(self):
         self.assertIsNone(b._hafas_fares(None))
         self.assertIsNone(b._hafas_fares({'trfRes': {'statusCode': 'NO_FARES'}}))

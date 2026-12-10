@@ -4781,6 +4781,23 @@ def _clean_fare_text(t):
     return ' · '.join(p for p in parts if p)[:120]
 
 
+def _fare_cents(o):
+    """Price of a HAFAS fare/ticket in cents – the field moved around between HAFAS versions."""
+    if not isinstance(o, dict):
+        return None
+    for key in ('prc', 'price', 'prcS', 'totalPrice'):
+        v = o.get(key)
+        if isinstance(v, dict):
+            v = v.get('amount', v.get('AMT'))
+        if isinstance(v, (int, float)) and v > 0:
+            return v
+        if isinstance(v, str):
+            m = re.search(r'(\d+)[,.](\d{2})', v)
+            if m:
+                return int(m.group(1)) * 100 + int(m.group(2))
+    return None
+
+
 def _hafas_fares(tariff):
     """Fare info from a HAFAS TripSearch (trfRes + ovwTrfRefL) -> app price object, or None."""
     if not tariff:
@@ -4794,8 +4811,8 @@ def _hafas_fares(tariff):
             tickets = f.get('ticketL') or [None]
             for ti, t in enumerate(tickets):
                 src = t or f
-                prc = src.get('prc')
-                if not isinstance(prc, (int, float)) or prc <= 0:
+                prc = _fare_cents(src) or (_fare_cents(f) if t else None)
+                if not prc:
                     continue
                 name = (src.get('name') or f.get('name') or '').strip()
                 if t and f.get('name') and f.get('name') not in name:
@@ -4805,8 +4822,21 @@ def _hafas_fares(tariff):
                 fares.append(item)
                 by_ref[(si, fi, ti if t else None)] = item
                 by_ref.setdefault((si, fi, None), item)
+    total = trf.get('totalPrice') or {}
     if not fares:
-        return None
+        # INSA: the fare list has no single prices, only the "from" price of the whole trip
+        cents = _fare_cents({'price': total})
+        if not cents:
+            return None
+        names = [f.get('name') for fs in (trf.get('fareSetL') or []) for f in (fs.get('fareL') or []) if f.get('name')]
+        ref = (ovw or [{}])[0]
+        try:
+            first = (trf['fareSetL'][ref.get('fareSetX', 0)]['fareL'][ref.get('fareX', 0)] or {}).get('name')
+        except (KeyError, IndexError, TypeError):
+            first = names[0] if names else None
+        return {'amount': round(cents / 100, 2), 'currency': 'EUR', 'ticket': first or 'Fahrkarte', 'tariff': 'Tarifauskunft INSA',
+                'desc': '', 'child': None, 'app': None, 'source': 'insa', 'partial': len(names) > 1, 'fromPrice': True,
+                'options': [{'name': n, 'amount': None, 'desc': ''} for n in names if n != first][:10]}
     single = [f for f in fares if not _PERIOD_RX.search(f['name'] + ' ' + f['desc']) and not _CHILD_RX.search(f['name'] + ' ' + f['desc'])]
     main = None
     for r in ovw:
@@ -4826,7 +4856,6 @@ def _hafas_fares(tariff):
             continue
         seen.add(key)
         options.append({'name': f['name'], 'amount': f['amount'], 'desc': f['desc']})
-    total = trf.get('totalPrice') or {}
     return {'amount': main['amount'], 'currency': 'EUR', 'ticket': main['name'], 'tariff': main['set'] or 'Tarifauskunft INSA',
             'desc': main['desc'], 'child': child['amount'] if child else None, 'app': None, 'source': 'insa',
             'partial': (total.get('prefix') or '').lower() == 'ab' and len(single) > 1, 'options': options[:10]}
@@ -5296,6 +5325,7 @@ def api_fares_check():
     from pyhafas.types.fptf import Station as _St
     out = {'build': (os.environ.get('RENDER_GIT_COMMIT') or '')[:7], 'tariffOffFor': max(0, round(NASA_TARIFF['off_until'] - time.time())),
            'variants': []}
+    only = request.args.get('v')
     if not nasa_client:
         out['error'] = 'NASA nicht verfügbar'
         return jsonify(out)
@@ -5310,6 +5340,8 @@ def api_fares_check():
         'ohne trfReq': None,
     }
     for name, trf in variants.items():
+        if only and name != only:
+            continue
         v = {'name': name}
         try:
             body = prof.format_journeys_request(_St(o), _St(d), [], prof.transform_datetime_parameter_timezone(when), 0, -1,
@@ -5327,9 +5359,9 @@ def api_fares_check():
                 v['connections'].append({
                     'dur': con.get('dur'), 'keys': sorted(k for k in con.keys() if 'trf' in k.lower() or 'tarif' in k.lower() or 'price' in k.lower() or 'fare' in k.lower()),
                     'trfRes': {k: (trf_res[k] if k != 'fareSetL' else [
-                        {'desc': fs.get('desc'), 'fares': [{'name': f.get('name'), 'prc': f.get('prc'),
-                                                            'tickets': [(t.get('name'), t.get('prc')) for t in (f.get('ticketL') or [])][:4]}
-                                                           for f in (fs.get('fareL') or [])][:6]} for fs in trf_res['fareSetL'][:3]])
+                        {'desc': fs.get('desc'), 'setKeys': sorted(k for k in fs if k != 'fareL'),
+                         'fares': [{k: (str(v)[:160] if k != 'ticketL' else [{kk: str(vv)[:80] for kk, vv in t.items()} for t in v[:3]])
+                                    for k, v in f.items()} for f in (fs.get('fareL') or [])][:6]} for fs in trf_res['fareSetL'][:3]])
                                for k in trf_res} if isinstance(trf_res, dict) else trf_res,
                     'ovw': con.get('ovwTrfRefL'),
                     'parsed': _hafas_fares({'trfRes': trf_res, 'ovw': con.get('ovwTrfRefL')}),

@@ -46,7 +46,7 @@
     function priceTitle(c) {
         const p = c.price;
         if (p.source === 'tarif') return `${p.ticket} · ${p.tariff} · per App ${euro(p.app)}`;
-        if (p.source === 'insa') return `${p.ticket}${p.tariff ? ' · ' + p.tariff : ''} · Tarifauskunft INSA`;
+        if (p.source === 'insa') return `${p.fromPrice ? 'günstigstes Angebot: ' : ''}${p.ticket}${p.tariff && !p.fromPrice ? ' · ' + p.tariff : ''} · Tarifauskunft INSA`;
         return p.partial ? 'Preis für einen Teil der Strecke' : 'Normalpreis 2. Klasse laut bahn.de';
     }
     function priceBox(c) {
@@ -58,6 +58,9 @@
             if (p.child) sub.push(`Kind ${euro(p.child)}`);
             sub.push(`gilt ${p.valid} Min${p.ticket === 'Kurzstrecke' ? ', nur MVB, bis zur 3. Haltestelle' : ''}`);
             if (p.tooLong) warn = 'Die Fahrt dauert länger als die Gültigkeit – eventuell eine Tageskarte nehmen.';
+        } else if (p.source === 'insa' && p.fromPrice) {
+            title = `${fmtPrice(p)}`;
+            sub.push(`günstigstes Angebot: ${p.ticket}`, 'Tarifauskunft INSA');
         } else if (p.source === 'insa') {
             title = `${p.ticket} · ${fmtPrice(p)}`;
             if (p.tariff) sub.push(p.tariff);
@@ -71,8 +74,8 @@
         const express = hasExpress(c);
         const alt = c.dticket ? 'oder mit <br><b>Deutschlandticket</b>' : (express ? '<span class="rp-no">nicht mit <br>Deutschlandticket</span>' : '');
         const opts = (p.options || []).filter((o) => !(o.name === p.ticket && o.amount === p.amount));
-        const more = opts.length ? `<details class="rp-more"><summary>Weitere Fahrkarten (${opts.length})</summary><ul>${opts.map((o) =>
-            `<li><span>${esc(o.name)}${o.desc ? `<small>${esc(o.desc)}</small>` : ''}</span><b>${esc(euro(o.amount))}</b></li>`).join('')}</ul></details>` : '';
+        const more = opts.length ? `<details class="rp-more"><summary>${p.fromPrice ? 'Weitere Angebote' : 'Weitere Fahrkarten'} (${opts.length})</summary><ul>${opts.map((o) =>
+            `<li><span>${esc(o.name)}${o.desc ? `<small>${esc(o.desc)}</small>` : ''}</span><b>${o.amount != null ? esc(euro(o.amount)) : ''}</b></li>`).join('')}</ul></details>` : '';
         return `<div class="route-price">
                 <span class="rp-ico" aria-hidden="true"><svg class="ico"><use href="#i-ticket"/></svg></span>
                 <div class="rp-main"><strong>${esc(title)}</strong>
