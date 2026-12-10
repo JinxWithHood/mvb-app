@@ -5849,7 +5849,7 @@ _DISR_KINDS = (
     ('police', re.compile(r'polizei|feuerwehr|rettungs|notarzt|personenschaden|bombenentschärfung|evakuierung', re.I)),
     ('construction', re.compile(r'bauarbeit|baustelle|bauma|gleisbau|gleisarbeit|straßenbau|sanierung|kanalarbeit', re.I)),
     ('event', re.compile(r'veranstaltung|demonstration|\bdemo\b|versammlung|\blauf\b|stadtlauf|marathon|umzug|festival|weihnachtsmarkt|konzert|heimspiel|fußballspiel', re.I)),
-    ('defect', re.compile(r'fahrzeugstörung|technik|technische|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt|havarie|rohrbruch', re.I)),
+    ('defect', re.compile(r'fahrzeugstörung|technik|technisch|fahrzeugmangel|fahrzeugausfall|werkstatt|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt|havarie|rohrbruch', re.I)),
     ('weather', re.compile(r'unwetter|\bsturm|glätte|schneefall|\bschnee\b|\beis\b|hochwasser|umgestürzte|\bbaum\b', re.I)),
 )
 

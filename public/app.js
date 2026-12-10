@@ -508,7 +508,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const pools = [];
         if (alert.critical) pools.push('critical');
         if (/ausfall|fällt aus|fallen aus|entfällt|entfallen/.test(t)) pools.push('cancel');
-        if (/unfall|kollision/.test(t)) pools.push('accident');
+        if (/verkehrsunfall|\bunfalls?\b|kollision/.test(t) && !/technik|technisch/.test(t)) pools.push('accident');
         if (/umleit|umgeleitet/.test(t)) pools.push('detour');
         if (/bauarbeit|baustelle|gleisbau/.test(t)) pools.push('construction');
         pools.push(h >= 22 || h < 5 ? 'night' : h < 10 ? 'morning' : h < 17 ? 'day' : 'evening');
@@ -3499,9 +3499,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const REASONS = [
         [/weihnachtsmarkt/i, '🎄 Weihnachtsmarkt'], [/stadtlauf|marathon|\blauf\b/i, '🏃 Lauf-Veranstaltung'], [/demonstration|\bdemo\b|versammlung/i, '📢 Demonstration'],
         [/heimspiel|fußballspiel|fussballspiel/i, '⚽ Fußballspiel'], [/konzert|festival|\bfest\b|umzug|karneval|veranstaltung/i, '🎉 Veranstaltung'],
-        [/verkehrsunfall|\bunfall|\bunfalls|kollision/i, '💥 Unfall'], [/polizei|feuerwehr|notarzt|rettungs|personenschaden|bombenentschärfung|evakuierung/i, '🚨 Einsatz'],
+        [/technik|technisch|fahrzeugmangel|fahrzeugausfall|werkstatt/i, '⚙️ Technische Störung'],
+        [/verkehrsunfall|\bunfalls?\b|kollision|zusammensto/i, '💥 Unfall'], [/polizei|feuerwehr|notarzt|rettungs|personenschaden|bombenentschärfung|evakuierung/i, '🚨 Einsatz'],
         [/gleisbau|gleisarbeit|bauarbeit|baustelle|straßenbau|sanierung|kanalarbeit|bauma/i, '🚧 Bauarbeiten'],
-        [/fahrleitung|weichenstörung|signalstörung|stromausfall|fahrzeugstörung|technische|defekt|havarie|rohrbruch/i, '⚙️ Technische Störung'],
+        [/technik|technisch|fahrleitung|weichenstörung|signalstörung|stromausfall|fahrzeugstörung|fahrzeugmangel|fahrzeugausfall|werkstatt|defekt|havarie|rohrbruch/i, '⚙️ Technische Störung'],
         [/unwetter|sturm|glätte|schnee|hochwasser|umgestürzte|\bbaum\b/i, '🌧️ Unwetter'], [/umleitung|umgeleitet/i, '↪️ Umleitung'],
     ];
     function reasonLabel(a) {
