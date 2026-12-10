@@ -10916,3 +10916,51 @@ body:has(#app[data-view="map"]) { overflow: hidden; }
 #app.theme-fcm { --logo-accent: #bcd4ff; }
 #app.theme-fcm .logo-mark { --logo-tile: #1f5bd6; --logo-a: #ffffff; --logo-b: #9cc0ff; --logo-glow: rgba(156, 192, 255, 0.5); --logo-glyph: #ffffff; }
 .live-indicator { font-weight: 800; letter-spacing: 0.1em; padding: 3px 9px; }
+
+
+/* -------------------------------------------------------
+   Wings-Startbildschirm (neu): Bild sofort da, Logo wie im Header unten, Federn über den ganzen Schirm,
+   kein Ein- und kein Ausblenden
+   ------------------------------------------------------- */
+html[data-boot="wings"] .loading-overlay { transition: none !important; padding-bottom: calc(9vh + env(safe-area-inset-bottom)); }
+html[data-boot="wings"] .loading-overlay.fade-out { display: none !important; }
+html[data-boot="wings"] .loading-overlay::before {
+  opacity: 1 !important; animation: none !important; filter: brightness(.78) saturate(.9);
+  background: linear-gradient(180deg, rgba(2, 1, 4, .35) 0%, transparent 18%, transparent 52%, rgba(2, 1, 4, .82) 74%, #020104 92%),
+              radial-gradient(120% 80% at 50% 35%, transparent 45%, rgba(2, 1, 4, .7) 100%),
+              url('assets/wings_bg.jpg') center top / cover no-repeat;
+}
+html[data-boot="wings"] .loading-overlay::after { filter: brightness(.78) saturate(.9); }
+html[data-boot="wings"] .loading-logo-wrapper { margin-bottom: 14px; gap: 18px; width: 100%; }
+html[data-boot="wings"] .loading-logo-icon { display: none; }
+html[data-boot="wings"] .wl-brand { display: flex; align-items: center; justify-content: center; gap: 14px; }
+html[data-boot="wings"] .wl-mark { width: 58px; height: 58px; border-radius: 30%; border-width: 2px;
+  --logo-tile: rgba(22, 15, 36, .92); --logo-a: #a855f7; --logo-b: #e879f9; --logo-glow: rgba(192, 38, 211, .6); --logo-glyph: #eadcff;
+  box-shadow: 0 0 26px -2px rgba(192, 38, 211, .6), 0 10px 30px -10px rgba(0, 0, 0, .8); }
+html[data-boot="wings"] .loading-logo-title { opacity: 1 !important; animation: none !important; margin: 0;
+  font-family: var(--font-family); font-size: clamp(1.7rem, 7vw, 2.4rem); font-weight: 400; letter-spacing: -.025em; color: #fff;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .9); white-space: nowrap; }
+html[data-boot="wings"] .loading-logo-title b { font-weight: 800; }
+html[data-boot="wings"] .loading-logo-title span { font-weight: 400; color: #b47cff;
+  background: linear-gradient(90deg, #a78bfa, #c084fc 60%, #e879f9); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+html[data-boot="wings"] .wl-bar { position: relative; width: min(260px, 70%); height: 2px; border-radius: 2px; background: rgba(232, 121, 249, .18); overflow: hidden; }
+html[data-boot="wings"] .wl-bar i { position: absolute; top: 0; bottom: 0; width: 35%; background: linear-gradient(90deg, transparent, #e879f9, transparent);
+  box-shadow: 0 0 10px #e879f9; animation: ba-scan 1.6s ease-in-out infinite; }
+html[data-boot="wings"] .boot-dots { display: none; }
+html[data-boot="wings"] .loading-status-text { font-size: .82rem; letter-spacing: .02em; color: #d8cfe6; margin-top: 2px; }
+html[data-boot="wings"] .loading-sub-text { font-size: .72rem; color: #8f86a0; }
+/* feathers drift down over the whole picture, the fog band and the old line are gone */
+html[data-boot="wings"] .boot-alt { position: fixed; inset: 0; height: auto; margin: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+html[data-boot="wings"] .ba-fog, html[data-boot="wings"] .ba-line { display: none; }
+html[data-boot="wings"] .ba-feather { width: 8px; height: 22px; animation-name: wl-fall; animation-duration: 9s; opacity: 0; }
+html[data-boot="wings"] .ba-feather:nth-of-type(4) { animation-duration: 11s; }
+html[data-boot="wings"] .ba-feather:nth-of-type(6) { animation-duration: 12.5s; }
+html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
+@keyframes wl-fall {
+  0% { transform: translate(0, 0) rotate(-25deg); opacity: 0; }
+  10% { opacity: .9; }
+  50% { transform: translate(26px, 52vh) rotate(25deg); }
+  90% { opacity: .8; }
+  100% { transform: translate(-10px, 108vh) rotate(-20deg); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { html[data-boot="wings"] .ba-feather, html[data-boot="wings"] .wl-bar i { animation: none; } }

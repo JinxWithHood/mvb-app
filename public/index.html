@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=17.6">
+  <link rel="stylesheet" href="styles.css?v=17.7">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -123,6 +123,11 @@
       var alt = document.getElementById('bootAlt');
       if (alt) alt.innerHTML = scenes[t];
       var m = document.querySelector('meta[name="theme-color"]'); if (m) m.setAttribute('content', colors[t]);
+      if (t === 'wings') {
+        var lw = document.querySelector('.loading-logo-wrapper');
+        if (lw) lw.innerHTML = '<div class="wl-brand"><span class="logo-mark wl-mark" aria-hidden="true"><svg viewBox="0 0 32 32" class="logo-glyph"><use href="#logo-tram"/></svg></span>' +
+          '<h1 class="loading-logo-title"><b>Magdeburg</b> <span>Mobil</span></h1></div><div class="wl-bar" aria-hidden="true"><i></i></div>';
+      }
       if (t === 'wings') { var ic = document.querySelectorAll('link[rel="icon"]'); for (var i = 0; i < ic.length; i++) { ic[i].setAttribute('data-orig', ic[i].getAttribute('href')); ic[i].setAttribute('data-orig-type', ic[i].getAttribute('type') || ''); ic[i].setAttribute('href', 'assets/wings-icon.svg'); ic[i].setAttribute('type', 'image/svg+xml'); } }
     })();
   </script>
