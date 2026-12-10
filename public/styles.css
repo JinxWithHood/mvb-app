@@ -10467,17 +10467,7 @@ html[data-boot="wings"] .loading-logo-icon .brand-mark { color: #120c1c !importa
 @keyframes wcFall { to { transform: translateY(110vh) rotate(720deg) translateX(40px); opacity: .6; } }
 
 /* ink between tabs */
-.wings-ink {
-  position: fixed; inset: 0; z-index: 1200; pointer-events: none;
-  background: radial-gradient(circle at var(--ix) var(--iy), rgba(110, 25, 130, .6), rgba(5, 3, 8, .95) 30vmax);
-  animation: wInk .8s cubic-bezier(.5, 0, .3, 1) forwards;
-}
-@keyframes wInk {
-  0% { clip-path: circle(0 at var(--ix) var(--iy)); opacity: 1; }
-  42% { clip-path: circle(150vmax at var(--ix) var(--iy)); opacity: 1; }
-  100% { clip-path: circle(150vmax at var(--ix) var(--iy)); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) { .wings-ink, .wings-confetti { display: none; } .wings-talk { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .wings-confetti { display: none; } .wings-talk { transition: none; } }
 
 /* Nacht-Design, Karte bei Nacht: Haltestellen werden zu kleinen flackernden Kerzen */
 #app.wings-night .map-shell[data-theme="wings"] .hst-full .hst-h {

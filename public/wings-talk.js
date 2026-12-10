@@ -382,20 +382,6 @@
         } else if (!on && confetti) { confetti.remove(); confetti = null; }
     }
 
-    // ------------------------------------------------------------------ ink transition between tabs
-    let lastPointer = { x: innerWidth / 2, y: innerHeight / 2, t: 0 };
-    document.addEventListener('pointerdown', (e) => { lastPointer = { x: e.clientX, y: e.clientY, t: Date.now() }; }, { passive: true, capture: true });
-    function ink() {
-        if (!active() || reduced() || Date.now() - lastPointer.t > 1500) return;      // only right after a tap/click
-        const el = document.createElement('div');
-        el.className = 'wings-ink';
-        el.setAttribute('aria-hidden', 'true');
-        el.style.setProperty('--ix', `${lastPointer.x}px`);
-        el.style.setProperty('--iy', `${lastPointer.y}px`);
-        document.body.appendChild(el);
-        setTimeout(() => el.remove(), 900);
-    }
-
     // ------------------------------------------------------------------ toggle button + theme changes
     const btn = document.getElementById('talkToggleBtn');
     function syncButton() {
@@ -424,14 +410,12 @@
             removeBubble();
             app.classList.remove('wings-bday');
             if (confetti) { confetti.remove(); confetti = null; }
-            document.querySelectorAll('.wings-ink').forEach(e => e.remove());
             visitDone = false;
         }
     }
     document.addEventListener('mvb:theme', onTheme);
     document.addEventListener('mvb:act', (e) => {
         const d = e.detail || {};
-        if (d.type === 'tab') ink();
         act(d.type, d);
     });
     // a new day may begin while the app is open (birthday at midnight)
