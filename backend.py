@@ -4723,6 +4723,34 @@ def _point(planned, realtime, name=None, platform=None, rt_platform=None, cancel
     }
 
 
+# ---- Fahrpreis im Stadtgebiet: Preisstufe Magdeburg (010) des marego-Tarifs (wie im Tickets-Tab) ----
+MD_TARIFF = {
+    'kurz': {'ticket': 'Kurzstrecke', 'amount': 2.00, 'app': 1.80, 'child': None, 'valid': 30},
+    'einzel': {'ticket': 'Einzelkarte', 'amount': 3.30, 'app': 3.00, 'child': 2.50, 'valid': 60},
+}
+_MD_RX = re.compile(r'\bmagdeburg\b', re.I)
+
+
+def _md_leg(names, mvb):
+    """Is this leg inside Magdeburg? Every stop name says so – or an MVB line whose stops carry no other town."""
+    names = [n for n in names if n]
+    near = re.compile(r'\(\s*b(?:ei|\.)?\s+magdeburg\s*\)|\bbei\s+magdeburg\b', re.I)   # "Burg (b Magdeburg)" is another town
+    inside = lambda n: bool(_MD_RX.search(n)) and not near.search(n)
+    if names and all(inside(n) for n in names):
+        return True
+    return bool(mvb) and not any((',' in n or near.search(n)) and not inside(n) for n in names)
+
+
+def _md_price(transit, duration_min):
+    if not transit or not all(l.get('md') for l in transit) or any(l['type'] == 'express' for l in transit):
+        return None
+    after_boarding = sum(len(l.get('stops') or []) + 1 for l in transit)     # the stop you board at doesn't count
+    kurz = all(l.get('mvb') for l in transit) and after_boarding <= 3 and (duration_min or 0) <= 30
+    t = MD_TARIFF['kurz' if kurz else 'einzel']
+    return dict(t, currency='EUR', tariff='Preisstufe Magdeburg (010)', source='tarif', partial=False,
+                tooLong=(duration_min or 0) > t['valid'])
+
+
 def _short_stop(name):
     n = (name or '').replace('Magdeburg, ', '')
     return n[:-len(', Magdeburg')] if n.endswith(', Magdeburg') else n
@@ -4769,6 +4797,7 @@ def _db_connection(v):
             'to': _point(arr_p, arr_r, _short_stop(s.get('ankunftsOrt')), last.get('gleis'), last.get('ezGleis'),
                          s.get('destinationCancelled')),
             'stops': stops,
+            'md': _md_leg([s.get('abfahrtsOrt'), s.get('ankunftsOrt')] + [h.get('name') for h in halte[1:-1]], st['mvb']),
             'durationMin': max(0, dbweb.minutes_between(dep_r or dep_p, arr_r or arr_p) or 0),
             'notes': notes, 'attrs': dbweb.attributes_of(vm),
             'cancelled': bool(s.get('originCancelled') or s.get('destinationCancelled') or dbweb.is_cancelled_text(notes)),
@@ -4844,11 +4873,14 @@ def _finish_connection(c):
     c['risky'] = risky
     c['broken'] = broken
     c['cancelled'] = any(l.get('cancelled') for l in transit)
-    if c['dticket']:
-        c['price'] = None
     if first and last and not c.get('durationMin'):
         a, b = _parse_iso(first['from']['iso']), _parse_iso(last['to']['iso'])
         c['durationMin'] = dbweb.minutes_between(a, b) or 0
+    md = _md_price(transit, c.get('durationMin'))
+    if md:
+        c['price'] = md                                    # in the city: the MVB/marego ticket price
+    elif c['dticket']:
+        c['price'] = None                                  # regional: bahn.de has no reliable single price
     c['maxDelay'] = max([abs(l['from']['delay'] or 0) for l in transit] + [abs(l['to']['delay'] or 0) for l in transit] + [0])
     c['key'] = '|'.join(f"{l['line']}@{l['from']['plannedIso']}" for l in transit)
     return c
@@ -5113,6 +5145,7 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
                 'from': _point(dep_p, dep_r, o_name, getattr(leg, 'departurePlatform', None)),
                 'to': _point(arr_p, arr_r, d_name, getattr(leg, 'arrivalPlatform', None)),
                 'stops': stops, 'durationMin': max(0, dbweb.minutes_between(dep_r or dep_p, arr_r or arr_p) or 0),
+                'md': _md_leg([leg.origin.name, leg.destination.name] + [getattr(so.stop, 'name', None) for so in (getattr(leg, 'stopovers', None) or [])[1:-1]], mvb),
                 'notes': [], 'attrs': [], 'cancelled': bool(getattr(leg, 'cancelled', False)),
                 **_leg_train_fields(ltype, line_name, getattr(leg, 'train_cat', None), getattr(leg, 'train_num', None),
                                     getattr(getattr(leg, 'origin', None), 'id', None)),
@@ -5408,6 +5441,8 @@ def _tr_connection(it):
             'direction': _short_stop(lg.get('headsign') or (lg.get('tripTo') or {}).get('name') or (lg.get('to') or {}).get('name')),
             'from': _tr_point(lg.get('from'), 'dep', rt), 'to': _tr_point(lg.get('to'), 'arr', rt),
             'stops': stops, 'durationMin': round((lg.get('duration') or 0) / 60),
+            'md': _md_leg([(lg.get('from') or {}).get('name'), (lg.get('to') or {}).get('name')]
+                          + [s2.get('name') for s2 in (lg.get('intermediateStops') or [])], st['mvb']),
             'notes': [], 'attrs': attrs, 'cancelled': bool(lg.get('cancelled')),
             **_leg_train_fields(st['type'], st['line'], *_tr_ident(lg), (lg.get('from') or {}).get('stopId')),
         })
