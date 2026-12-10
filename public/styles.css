@@ -10920,12 +10920,11 @@ body:has(#app[data-view="map"]) { overflow: hidden; }
 
 /* -------------------------------------------------------
    Wings-Startbildschirm (neu): Bild sofort da, Logo wie im Header unten, Federn über den ganzen Schirm,
-   kein Ein- und kein Ausblenden
+   mit den Übergängen (Bild blendet ein, Logo und Titel tauchen nacheinander auf, am Ende blendet alles aus)
    ------------------------------------------------------- */
-html[data-boot="wings"] .loading-overlay { transition: none !important; padding-bottom: calc(9vh + env(safe-area-inset-bottom)); }
-html[data-boot="wings"] .loading-overlay.fade-out { display: none !important; }
+html[data-boot="wings"] .loading-overlay { padding-bottom: calc(9vh + env(safe-area-inset-bottom)); }
 html[data-boot="wings"] .loading-overlay::before {
-  opacity: 1 !important; animation: none !important; filter: brightness(.78) saturate(.9);
+  filter: brightness(.78) saturate(.9);
   background: linear-gradient(180deg, rgba(2, 1, 4, .35) 0%, transparent 18%, transparent 52%, rgba(2, 1, 4, .82) 74%, #020104 92%),
               radial-gradient(120% 80% at 50% 35%, transparent 45%, rgba(2, 1, 4, .7) 100%),
               url('assets/wings_bg.jpg') center top / cover no-repeat;
@@ -10936,8 +10935,10 @@ html[data-boot="wings"] .loading-logo-icon { display: none; }
 html[data-boot="wings"] .wl-brand { display: flex; align-items: center; justify-content: center; gap: 14px; }
 html[data-boot="wings"] .wl-mark { width: 58px; height: 58px; border-radius: 30%; border-width: 2px;
   --logo-tile: rgba(22, 15, 36, .92); --logo-a: #a855f7; --logo-b: #e879f9; --logo-glow: rgba(192, 38, 211, .6); --logo-glyph: #eadcff;
-  box-shadow: 0 0 26px -2px rgba(192, 38, 211, .6), 0 10px 30px -10px rgba(0, 0, 0, .8); }
-html[data-boot="wings"] .loading-logo-title { opacity: 1 !important; animation: none !important; margin: 0;
+  box-shadow: 0 0 26px -2px rgba(192, 38, 211, .6), 0 10px 30px -10px rgba(0, 0, 0, .8);
+  opacity: 0; animation: bw-in .8s ease .6s forwards; }
+html[data-boot="wings"] .wl-bar, html[data-boot="wings"] .loading-status-text, html[data-boot="wings"] .loading-sub-text { opacity: 0; animation: bw-in .8s ease 1.3s forwards; }
+html[data-boot="wings"] .loading-logo-title { opacity: 0; animation: bw-in 1s ease .9s forwards; margin: 0;
   font-family: var(--font-family); font-size: clamp(1.7rem, 7vw, 2.4rem); font-weight: 400; letter-spacing: -.025em; color: #fff;
   text-shadow: 0 2px 18px rgba(0, 0, 0, .9); white-space: nowrap; }
 html[data-boot="wings"] .loading-logo-title b { font-weight: 800; }
@@ -10964,3 +10965,7 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
   100% { transform: translate(-10px, 108vh) rotate(-20deg); opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { html[data-boot="wings"] .ba-feather, html[data-boot="wings"] .wl-bar i { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  html[data-boot="wings"] .wl-mark, html[data-boot="wings"] .loading-logo-title, html[data-boot="wings"] .wl-bar,
+  html[data-boot="wings"] .loading-status-text, html[data-boot="wings"] .loading-sub-text { opacity: 1; animation: none; }
+}
