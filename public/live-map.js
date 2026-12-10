@@ -1224,7 +1224,9 @@
             if (g === 'tram') tram++; else if (g === 'bus') bus++; else train++;
         });
         const c = $('mapCount');
-        if (c) c.textContent = `${tram} Trams · ${bus} Busse${train ? ` · ${train} Züge` : ''}`;
+        if (c) c.innerHTML = `<b class="t">${tram}</b> Trams <i>•</i> <b class="b">${bus}</b> Busse${train ? ` <i>•</i> <b class="z">${train}</b> Züge` : ''}`;
+        const all = tram + bus + train || 1;
+        [['mlpT', tram], ['mlpB', bus], ['mlpZ', train]].forEach(([id, n]) => { const el = $(id); if (el) el.style.flexGrow = String(n / all); });
         const set = (id, n) => { const el = $(id); if (el) el.textContent = n; };
         set('mapCntTram', tram); set('mapCntBus', bus); set('mapCntTrain', train);
     }
@@ -1297,6 +1299,7 @@
             const data = await res.json();
             if (!res.ok || !Array.isArray(data.vehicles)) throw new Error(data.error || `HTTP ${res.status}`);
             ingestVehicles(data.vehicles);
+            if ($('mapStatusBtn')) $('mapStatusBtn').classList.remove('err');
             const t = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
             lastRadarText = `live · aktualisiert ${t}`;
             refreshStatus();
@@ -1305,6 +1308,7 @@
         } catch (e) {
             console.warn('Radar-Fehler:', e);
             setStatus('Live-Positionen gerade nicht erreichbar – neuer Versuch…', false);
+            if ($('mapStatusBtn')) $('mapStatusBtn').classList.add('err');
         }
     }
 
@@ -1316,6 +1320,75 @@
         loadLineShapes();
         loadDisruptions();
     }
+
+    // ---------------------------------------------------------
+    // Live-Daten panel: opens by itself when zoomed all the way out (× closes it until the next time)
+    // ---------------------------------------------------------
+    const livePanel = { open: false, pinned: false };
+    function setLivePanel(open, pinned) {
+        const p = $('mapLivePanel'), b = $('mapStatusBtn');
+        livePanel.open = open;
+        livePanel.pinned = open && !!pinned;
+        if (p) p.hidden = !open;
+        if (b) { b.setAttribute('aria-expanded', String(open)); b.classList.toggle('active', open); }
+    }
+    function livePanelForZoom() {
+        if (!map) return;
+        const out = map.getZoom() <= map.getMinZoom() + 0.01;
+        if (out && !livePanel.open && !livePanel.closed) setLivePanel(true, false);
+        else if (!out) { livePanel.closed = false; if (livePanel.open) setLivePanel(false); }
+    }
+
+    // ---------------------------------------------------------
+    // Your position on the map (blue dot), while the map is open
+    // ---------------------------------------------------------
+    const me = { watch: null, marker: null, ring: null, pos: null, fly: false };
+    function drawMe(lat, lon, acc) {
+        me.pos = [lat, lon];
+        if (!me.marker) {
+            me.ring = L.circle(me.pos, { radius: acc, color: '#3b82f6', weight: 1, opacity: 0.35, fillColor: '#3b82f6', fillOpacity: 0.1, interactive: false }).addTo(map);
+            me.marker = L.marker(me.pos, {
+                icon: L.divIcon({ className: 'map-me-icon', html: '<span class="map-me-pulse"></span><span class="map-me-dot"></span>', iconSize: [22, 22], iconAnchor: [11, 11] }),
+                keyboard: false, zIndexOffset: 2000, title: 'Du bist hier',
+            }).addTo(map);
+        } else {
+            me.marker.setLatLng(me.pos);
+            me.ring.setLatLng(me.pos).setRadius(acc);
+        }
+        if (me.fly) { me.fly = false; map.flyTo(me.pos, Math.max(map.getZoom(), 16), { duration: 0.9 }); }
+    }
+    function startMe(fly) {
+        if (!navigator.geolocation || !map) return;
+        if (fly) {
+            if (me.pos) map.flyTo(me.pos, Math.max(map.getZoom(), 16), { duration: 0.9 });
+            else me.fly = true;
+        }
+        if (me.watch != null) return;
+        const loc = $('mapLocateBtn');
+        if (fly && loc && !me.pos) loc.classList.add('spinning');
+        me.watch = navigator.geolocation.watchPosition(p => {
+            if (loc) loc.classList.remove('spinning');
+            if (loc) loc.classList.add('active');
+            drawMe(p.coords.latitude, p.coords.longitude, Math.min(p.coords.accuracy || 30, 500));
+        }, (e) => {
+            if (loc) loc.classList.remove('spinning');
+            stopMe();
+            if (fly && e && e.code === 1) setStatus('Standortzugriff ist blockiert – bitte in den Browser-Einstellungen erlauben.', false);
+        }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+    }
+    function stopMe() {
+        if (me.watch != null && navigator.geolocation) navigator.geolocation.clearWatch(me.watch);
+        me.watch = null;
+    }
+    // already allowed? then show the dot right away when the map opens
+    function autoMe() {
+        if (!navigator.permissions || !navigator.permissions.query) return;
+        navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted' && visible && !document.hidden) startMe(false); }).catch(() => {});
+    }
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopMe();
+        else if (visible && map) autoMe();
+    });
 
     function stopPolling() {
         if (disr.timer) clearTimeout(disr.timer);
@@ -1985,17 +2058,10 @@
             setTimeout(() => map.invalidateSize(), 250);
         });
         const loc = $('mapLocateBtn');
-        if (loc) loc.addEventListener('click', () => {
-            if (!navigator.geolocation) return;
-            loc.classList.add('spinning');
-            navigator.geolocation.getCurrentPosition(p => {
-                loc.classList.remove('spinning');
-                const ll = [p.coords.latitude, p.coords.longitude];
-                if (LiveMap._me) map.removeLayer(LiveMap._me);
-                LiveMap._me = L.circleMarker(ll, { radius: 8, color: '#fff', weight: 3, fillColor: '#2563eb', fillOpacity: 1, className: 'map-me' }).addTo(map);
-                map.flyTo(ll, 16, { duration: 0.9 });
-            }, () => loc.classList.remove('spinning'), { enableHighAccuracy: true, timeout: 8000 });
-        });
+        if (loc) loc.addEventListener('click', () => startMe(true));
+        const sx = $('mapLiveClose');
+        if (sx) sx.addEventListener('click', () => { livePanel.closed = true; setLivePanel(false); });
+        map.on('zoomend', livePanelForZoom);
         const home = $('mapHomeBtn');
         if (home) home.addEventListener('click', () => map.flyTo(CENTER, 13, { duration: 0.8 }));
         window.addEventListener('keydown', (e) => {
@@ -2079,6 +2145,8 @@
             wireControls();
         }
         setTimeout(() => map.invalidateSize(), 60);
+        autoMe();
+        livePanelForZoom();
         await loadNetwork();
         if (!visible) return;
         startPolling();
@@ -2090,6 +2158,7 @@
     LiveMap.hide = function () {
         visible = false;
         stopPolling();
+        stopMe();
     };
 
     LiveMap.focusTrip = (id) => focusTrip(id);

@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=16.7">
+  <link rel="stylesheet" href="styles.css?v=16.8">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -420,13 +420,6 @@
                   <div id="liveMap" class="live-map" aria-label="Live-Netzkarte Magdeburg"></div>
 
                   <div class="map-topbar">
-                    <div class="map-status">
-                      <span class="board-live-dot" aria-hidden="true"></span>
-                      <div>
-                        <strong id="mapCount">Live-Netzkarte</strong>
-                        <span id="mapUpdated">wird geladen…</span>
-                      </div>
-                    </div>
                     <div class="map-actions">
                       <button class="map-toggle" data-group="tram" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-tram"/></svg><span class="map-toggle-label">Trams</span> <span class="map-cnt" id="mapCntTram">0</span></button>
                       <button class="map-toggle" data-group="bus" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-bus"/></svg><span class="map-toggle-label">Busse</span> <span class="map-cnt" id="mapCntBus">0</span></button>
@@ -440,6 +433,12 @@
                     </div>
                   </div>
 
+                  <section class="map-live-panel" id="mapLivePanel" aria-label="Live-Daten" hidden>
+                    <div class="mlp-head"><strong>Live-Daten</strong><button type="button" class="mlp-x" id="mapLiveClose" aria-label="Live-Daten schließen">×</button></div>
+                    <p class="mlp-count" id="mapCount">Live-Netzkarte</p>
+                    <p class="mlp-status" id="mapUpdated">wird geladen…</p>
+                    <div class="mlp-bar" aria-hidden="true"><i class="t" id="mlpT"></i><i class="b" id="mlpB"></i><i class="z" id="mlpZ"></i></div>
+                  </section>
                   <div class="map-delay-legend" id="mapDelayLegend" hidden></div>
                   <div class="map-legend" id="mapLegend" aria-label="Linien filtern"></div>
 
@@ -1061,7 +1060,7 @@
   <script src="maintenance.js?v=1.0"></script>
   <script src="pwa.js?v=8.0"></script>
   <script src="jinx-fx.js?v=8.1"></script>
-  <script src="live-map.js?v=11.0"></script>
+  <script src="live-map.js?v=11.1"></script>
   <script src="season.js?v=1.0"></script>
   <script src="push.js?v=8.2"></script>
   <script src="settings.js?v=1.3"></script>
