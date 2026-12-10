@@ -183,11 +183,13 @@ async function openCard(page, i) {
           trend, disruptions: [{ id: 'a', title: 'Bauarbeiten Breiter Weg', lines: ['Linie 9'], first: Date.now() / 1000 - 7200, last: Date.now() / 1000, text: 'Die Linie 9 fährt eine Umleitung.', done: false, gone: false, critical: false, days: [today] },
                                { id: 'b', title: 'Unfall Olvenstedter Graseweg', lines: ['Linie 1'], first: Date.now() / 1000 - 3600, last: Date.now() / 1000 - 1800, text: 'Erledigt.', done: true, gone: false, critical: true, days: [today] }] }) });
       });
-      await page.evaluate(() => { try { MVBApp.switchTab('map'); } catch (e) { /* Leaflet not loaded offline */ } document.getElementById('lineStats').scrollIntoView(); });
+      await page.evaluate(() => { try { MVBApp.switchTab('map'); } catch (e) { /* Leaflet not loaded offline */ } });
+      check(await page.evaluate(() => document.getElementById('statsDrawer').hidden), '[stats] drawer closed until the button is pressed');
+      await page.evaluate(() => document.getElementById('mapStatsBtn').click());
       await page.waitForTimeout(1500);
-      const st = await page.evaluate(() => ({ tiles: document.querySelectorAll('#lineStats .st-tile').length, lines: document.querySelectorAll('#lineStats .st-lines > li').length,
+      const st = await page.evaluate(() => ({ tiles: document.querySelectorAll('#lineStats .st-kpi').length + (document.querySelector('#lineStats .st-ring') ? 1 : 0), lines: document.querySelectorAll('#lineStats .st-lines > li').length,
         disr: document.querySelectorAll('#lineStats .st-dis').length, done: document.querySelector('#lineStats .st-dis.done .st-dis-st')?.textContent }));
-      check(st.tiles === 7 && st.lines === 3, '[stats] tiles and one row per line');
+      check(st.tiles === 7 && st.lines === 3, '[stats] ring + key figures and one row per line');
       check(st.disr === 2 && st.done === 'erledigt', '[stats] disruptions of the day with status');
       await page.evaluate(() => document.querySelector('#lineStats [data-group=bus]').click());
       check(await page.evaluate(() => document.querySelectorAll('#lineStats .st-lines > li').length) === 1, '[stats] bus filter');
@@ -204,7 +206,9 @@ async function openCard(page, i) {
       const kurse = await page.evaluate(() => ({ groups: document.querySelectorAll('#lineStats .st-kurse .st-kg').length, rows: document.querySelectorAll('#lineStats .st-ktab tbody tr').length,
         expanded: document.querySelector('#lineStats li.st-line').getAttribute('aria-expanded') }));
       check(kurse.groups === 2 && kurse.rows === 3 && kurse.expanded === 'true', '[stats] line row opens its Kurse per day type');
-      if (process.env.SHOT) await page.locator('#lineStats').screenshot({ path: process.env.SHOT });
+      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+      await page.keyboard.press('Escape');
+      check(await page.evaluate(() => document.getElementById('statsDrawer').hidden), '[stats] Escape closes the drawer');
       check(errors.filter((e) => !/Leaflet|L is not defined/.test(e)).length === 0, `[stats] no JavaScript errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await ctx.close();
     }

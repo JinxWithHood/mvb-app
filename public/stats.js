@@ -1,4 +1,4 @@
-/* Magdeburg Mobil — Pünktlichkeits-Statistik (unter der Live-Karte)
+/* Magdeburg Mobil — Pünktlichkeits-Statistik (Knopf auf der Live-Karte → Schublade)
    Daten: /api/stats?range=day|week|month|year&date=YYYY-MM-DD (der Server misst jede Minute
    an jedem Halt; zu früh ab 3 Min, verspätet ab 4 Min). */
 (function () {
@@ -23,10 +23,10 @@
     function shell() {
         root.innerHTML = `
           <header class="st-head">
-            <div>
-              <h2 id="statsTitle">Pünktlichkeit der Linien</h2>
-              <p class="st-sub">Gemessen an jedem Halt · pünktlich ±2 Min · leicht verspätet +3/+4 · verspätet ab +5 · zu früh ab 3 Min vor Plan · Ausfall / keine Wertung = ohne Echtzeit, zählt nicht zur Pünktlichkeit</p>
-            </div>
+            <h2 id="statsTitle">Pünktlichkeit der Linien</h2>
+            <details class="st-how"><summary>Wie wird gemessen?</summary>
+              <p>Gemessen an jedem Halt: pünktlich ±2 Min · leicht verspätet +3/+4 · verspätet ab +5 · zu früh ab 3 Min vor Plan.
+              Ausfall / keine Wertung = ohne Echtzeit, zählt nicht zur Pünktlichkeit.</p></details>
           </header>
           <div class="st-controls">
             <div class="st-seg" role="group" aria-label="Zeitraum">
@@ -87,6 +87,19 @@
             state.loading = false;
             root.classList.remove('st-busy');
         }
+    }
+
+    // big ring: share on time
+    function ring(pct) {
+        const v = pct == null ? 0 : Math.max(0, Math.min(100, pct));
+        const r = 52, c = 2 * Math.PI * r;
+        const tone = v >= 85 ? 'good' : v >= 70 ? 'ok' : 'bad';
+        return `<div class="st-ring ${tone}" role="img" aria-label="${fmt(pct)} Prozent pünktlich">
+            <svg viewBox="0 0 120 120"><circle class="bg" cx="60" cy="60" r="${r}"/><circle class="fg" cx="60" cy="60" r="${r}" stroke-dasharray="${(c * v / 100).toFixed(1)} ${c.toFixed(1)}"/></svg>
+            <div><strong>${fmt(pct, 0)}<small>%</small></strong><span>pünktlich</span></div></div>`;
+    }
+    function kpi(cls, label, sub, value) {
+        return `<li class="st-kpi k-${cls}"><i aria-hidden="true"></i><span>${esc(label)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><strong>${value}</strong></li>`;
     }
 
     function tile(label, value, sub, cls) {
@@ -196,15 +209,19 @@
         if (!t.n) {
             html += `<p class="st-empty">Für diesen Zeitraum gibt es noch keine Messungen. ${esc(since)}</p>`;
         } else {
-            html += `<div class="st-tiles">
-                ${tile('Pünktlich', `${fmt(t.onTime)} %`, null, 'on')}
-                ${tile('Ø Abweichung', `${sign(t.avg)} Min`, t.avgLate != null ? `verspätete Halte (ab +3): Ø +${fmt(t.avgLate)} Min` : null)}
-                ${tile('Leicht verspätet', `${fmt(t.slight)} %`, '+3 bis +4 Min', 'slight')}
-                ${tile('Verspätet', `${fmt(t.late)} %`, 'ab +5 Min', 'late')}
-                ${tile('Zu früh', `${fmt(t.early)} %`, '3 Min oder mehr', 'early')}
-                ${tile('Ausfall / k. Wertung', `${fmt(nw(t))} %`, 'aller Halte · zählt nicht zur Pünktlichkeit', 'cnl')}
-                ${tile('Halte gemessen', t.n.toLocaleString('de-DE'), `${(t.rated || 0).toLocaleString('de-DE')} mit Echtzeit · ${since}`)}
-              </div>`;
+            html += `<div class="st-hero">
+                ${ring(t.onTime)}
+                <ul class="st-kpis">
+                  ${kpi('slight', 'Leicht verspätet', '+3/+4 Min', `${fmt(t.slight)} %`)}
+                  ${kpi('late', 'Verspätet', 'ab +5 Min', `${fmt(t.late)} %`)}
+                  ${kpi('early', 'Zu früh', 'ab 3 Min', `${fmt(t.early)} %`)}
+                  ${kpi('none', 'Ausfall / k. Wertung', 'zählt nicht mit', `${fmt(nw(t))} %`)}
+                  ${kpi('avg', 'Ø Abweichung', t.avgLate != null ? `Verspätete Ø +${fmt(t.avgLate)}` : '', `${sign(t.avg)} Min`)}
+                  ${kpi('max', 'Größte Verspätung', '', t.max != null ? `${t.max > 0 ? '+' : ''}${t.max} Min` : '–')}
+                </ul>
+              </div>
+              ${bar(t)}
+              <p class="st-meta">${t.n.toLocaleString('de-DE')} Halte gemessen · ${(t.rated || 0).toLocaleString('de-DE')} mit Echtzeit · ${esc(since)}</p>`;
             if (d.range !== 'day') html += trendSvg(d.trend || []);
             html += `<div class="st-row">
                 <div class="st-filter" role="group" aria-label="Verkehrsmittel">
@@ -288,6 +305,30 @@
         }
     }
 
+    // ---- the drawer: opened by the chart button on the live map ----
+    const drawer = () => document.getElementById('statsDrawer');
+    function openDrawer(open) {
+        const d = drawer(), b = document.getElementById('mapStatsBtn');
+        if (!d) return;
+        d.hidden = !open;
+        document.body.classList.toggle('stats-open', open);
+        if (b) { b.setAttribute('aria-expanded', String(open)); b.classList.toggle('active', open); }
+        if (open) {
+            if (!state.data) load();
+            else if (state.date === iso(new Date())) load();
+            setTimeout(() => { const x = d.querySelector('.sd-close'); if (x) x.focus({ preventScroll: true }); }, 50);
+        } else if (b) b.focus({ preventScroll: true });
+    }
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('#mapStatsBtn')) { openDrawer(drawer() && drawer().hidden); return; }
+        if (e.target.closest('[data-sd-close]')) openDrawer(false);
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawer() && !drawer().hidden) openDrawer(false); });
+    // leaving the map tab closes it
+    const appEl = document.getElementById('app');
+    if (appEl) new MutationObserver(() => { if (appEl.getAttribute('data-view') !== 'map' && drawer() && !drawer().hidden) openDrawer(false); })
+        .observe(appEl, { attributes: true, attributeFilter: ['data-view'] });
+
     function start() {
         root = document.getElementById('lineStats');
         if (!root) return;
@@ -305,5 +346,5 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
     let rz = null;
     window.addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (state.data && state.data.range !== 'day' && root && root.offsetParent) render(); }, 200); });
-    window.MVBStats = { reload: load };
+    window.MVBStats = { reload: load, open: () => openDrawer(true), close: () => openDrawer(false) };
 })();

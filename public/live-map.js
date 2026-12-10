@@ -1357,33 +1357,48 @@
         }
         if (me.fly) { me.fly = false; map.flyTo(me.pos, Math.max(map.getZoom(), 16), { duration: 0.9 }); }
     }
-    function startMe(fly) {
-        if (!navigator.geolocation || !map) return;
+    const toast = (m) => { if (window.MVBApp && window.MVBApp.showToast) window.MVBApp.showToast(m, 'warning'); };
+    function startMe(fly, lowAcc) {
+        if (!map) return;
+        if (!navigator.geolocation) { if (fly) toast('Dein Gerät kann keinen Standort bestimmen.'); return; }
         if (fly) {
             if (me.pos) map.flyTo(me.pos, Math.max(map.getZoom(), 16), { duration: 0.9 });
             else me.fly = true;
         }
         if (me.watch != null) return;
         const loc = $('mapLocateBtn');
-        if (fly && loc && !me.pos) loc.classList.add('spinning');
+        if ((fly || me.fly) && loc && !me.pos) loc.classList.add('spinning');
+        let got = false;
         me.watch = navigator.geolocation.watchPosition(p => {
-            if (loc) loc.classList.remove('spinning');
-            if (loc) loc.classList.add('active');
-            drawMe(p.coords.latitude, p.coords.longitude, Math.min(p.coords.accuracy || 30, 500));
+            got = true;
+            if (loc) { loc.classList.remove('spinning'); loc.classList.add('active'); }
+            drawMe(p.coords.latitude, p.coords.longitude, Math.min(p.coords.accuracy || 30, 1500));
         }, (e) => {
+            const denied = e && e.code === 1;
+            if (got && !denied) return;                       // a hiccup while following: keep the last dot
             if (loc) loc.classList.remove('spinning');
             stopMe();
-            if (fly && e && e.code === 1) setStatus('Standortzugriff ist blockiert – bitte in den Browser-Einstellungen erlauben.', false);
-        }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+            if (!denied && !lowAcc) { startMe(false, true); if (me.fly) return; }   // no GPS fix (e.g. PC): try Wi-Fi/network position
+            if (fly || me.fly) {
+                me.fly = false;
+                toast(denied ? 'Standortzugriff ist blockiert – bitte in den Einstellungen des Browsers für diese Seite erlauben.'
+                    : 'Dein Standort konnte gerade nicht bestimmt werden.');
+            }
+        }, { enableHighAccuracy: !lowAcc, maximumAge: lowAcc ? 60000 : 10000, timeout: lowAcc ? 30000 : 15000 });
     }
     function stopMe() {
         if (me.watch != null && navigator.geolocation) navigator.geolocation.clearWatch(me.watch);
         me.watch = null;
     }
-    // already allowed? then show the dot right away when the map opens
+    // show the dot when the map opens: right away if allowed, and the very first time the browser may ask once
     function autoMe() {
-        if (!navigator.permissions || !navigator.permissions.query) return;
-        navigator.permissions.query({ name: 'geolocation' }).then(p => { if (p.state === 'granted' && visible && !document.hidden) startMe(false); }).catch(() => {});
+        const asked = (() => { try { return localStorage.getItem('map_me_asked') === '1'; } catch (e) { return true; } })();
+        const ask = () => { try { localStorage.setItem('map_me_asked', '1'); } catch (e) { /* ignore */ } if (visible && !document.hidden) startMe(false); };
+        if (!navigator.permissions || !navigator.permissions.query) { if (!asked) ask(); else startMe(false); return; }
+        navigator.permissions.query({ name: 'geolocation' }).then(p => {
+            if (p.state === 'granted') { if (visible && !document.hidden) startMe(false); }
+            else if (p.state === 'prompt' && !asked) ask();
+        }).catch(() => { if (!asked) ask(); });
     }
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) stopMe();
