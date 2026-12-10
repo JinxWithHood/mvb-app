@@ -10793,3 +10793,62 @@ body:has(#app[data-view="map"]) { overflow: hidden; }
   .tn-txt span { font-size: .8rem; }
 }
 @media (prefers-reduced-motion: reduce) { .toast-notification.show .tn-art, .toast-notification.show .tn-ico svg path:first-child, .toast-notification.bump { animation: none; stroke-dashoffset: 0; } }
+
+/* ===================== Benachrichtigungen je Design ===================== */
+/* Jinx: Neon-Graffiti */
+#app.theme-jinx .toast-notification { --tc: #39ff88; --tc2: #00c2ff;
+  background: linear-gradient(115deg, rgba(28, 8, 44, .97), rgba(14, 6, 26, .97)); border: 1px solid rgba(255, 0, 127, .55); border-radius: 18px 6px 18px 6px;
+  box-shadow: inset 4px 0 0 var(--tc), 0 0 0 1px rgba(0, 240, 255, .15), 0 0 26px -6px rgba(255, 0, 127, .55), 0 18px 44px -14px rgba(0, 0, 0, .7) !important; }
+#app.theme-jinx .toast-notification::after { content: ''; position: absolute; right: -18px; top: -26px; width: 120px; height: 120px; opacity: .16; pointer-events: none;
+  background: url('assets/jinx-splatter.svg') center / contain no-repeat; transform: rotate(18deg); }
+#app.theme-jinx .toast-notification.info { --tc: #00f0ff; --tc2: #7c3aed; }
+#app.theme-jinx .toast-notification.warning { --tc: #ffd400; --tc2: #ff7a00; }
+#app.theme-jinx .toast-notification.critical { --tc: #ff007f; --tc2: #b0005a; }
+#app.theme-jinx .toast-notification.success { --tc: #39ff88; --tc2: #ff007f; }
+#app.theme-jinx .tn-ico { border-radius: 12px 4px 12px 4px; transform: rotate(-4deg); box-shadow: 0 0 16px -2px var(--tc), 3px 3px 0 #00f0ff; }
+#app.theme-jinx .tn-txt strong { text-shadow: 0 0 10px rgba(255, 0, 127, .6); letter-spacing: .01em; }
+#app.theme-jinx .tn-txt span { color: #d8c7ff; }
+#app.theme-jinx .tn-x { color: #00f0ff; }
+#app.theme-jinx .tn-bar { background: repeating-linear-gradient(90deg, #ff007f 0 14px, #00f0ff 14px 28px); height: 4px; }
+#app.theme-jinx .tn-art::after { background: #ff007f; box-shadow: 0 0 8px #ff007f; }
+
+/* FiF: Flexity-Grün mit Gleisen */
+#app.theme-fif .toast-notification { --tc: #34d399; --tc2: #047857;
+  background: linear-gradient(115deg, rgba(4, 47, 34, .97), rgba(6, 24, 20, .97)); border-color: rgba(110, 231, 183, .3);
+  box-shadow: inset 4px 0 0 var(--tc), 0 0 24px -8px rgba(16, 185, 129, .6), 0 18px 44px -14px rgba(0, 0, 0, .6) !important; }
+#app.theme-fif .toast-notification.info { --tc: #5eead4; --tc2: #0f766e; }
+#app.theme-fif .toast-notification.warning { --tc: #fbbf24; --tc2: #b45309; }
+#app.theme-fif .toast-notification.critical { --tc: #f87171; --tc2: #b91c1c; }
+#app.theme-fif .tn-ico { border-radius: 12px; background: linear-gradient(180deg, var(--tc), var(--tc2)); }
+#app.theme-fif .tn-bar { height: 4px; background: repeating-linear-gradient(90deg, #a7f3d0 0 3px, transparent 3px 10px), linear-gradient(90deg, #047857, #34d399); }
+#app.theme-fif .tn-txt span { color: #a7f3d0; opacity: .85; }
+
+/* Nacht-Design: Schwarz-Violett mit Feder */
+#app.theme-wings .toast-notification { --tc: #e879f9; --tc2: #7e22ce;
+  background: linear-gradient(115deg, rgba(18, 9, 28, .97), rgba(6, 4, 12, .97)); border-color: rgba(232, 121, 249, .35);
+  box-shadow: inset 3px 0 0 var(--tc), 0 0 30px -8px rgba(217, 70, 239, .55), 0 18px 44px -14px rgba(0, 0, 0, .75) !important; }
+#app.theme-wings .toast-notification::after { content: '🪶'; position: absolute; right: 120px; bottom: -14px; font-size: 3.2rem; opacity: .1; transform: rotate(-28deg); pointer-events: none; filter: grayscale(1) brightness(2); }
+#app.theme-wings .toast-notification.success { --tc: #e879f9; --tc2: #a21caf; }
+#app.theme-wings .toast-notification.info { --tc: #a78bfa; --tc2: #5b21b6; }
+#app.theme-wings .toast-notification.warning { --tc: #f0abfc; --tc2: #c026d3; }
+#app.theme-wings .toast-notification.critical { --tc: #fb7185; --tc2: #9f1239; }
+#app.theme-wings .tn-ico { border-radius: 50%; background: radial-gradient(circle at 35% 30%, var(--tc), var(--tc2) 70%, #1a0b24); box-shadow: 0 0 20px -2px var(--tc), inset 0 0 0 1px rgba(255, 255, 255, .25); }
+#app.theme-wings .tn-txt strong { color: #fdf4ff; }
+#app.theme-wings .tn-txt span { color: #d8b4fe; }
+#app.theme-wings .tn-bar { height: 2px; background: linear-gradient(90deg, transparent, #e879f9, #a855f7); box-shadow: 0 0 8px #e879f9; }
+#app.theme-wings .tn-x { color: #d8b4fe; }
+
+/* Blau-Weiß: Trikot-Streifen */
+#app.theme-fcm .toast-notification { --tc: #ffffff; --tc2: #1f5bd6;
+  background: linear-gradient(115deg, rgba(10, 29, 74, .98), rgba(15, 45, 115, .97)); border: 2px solid #fff;
+  box-shadow: inset 5px 0 0 #fff, 0 0 0 3px #1f5bd6, 0 18px 44px -14px rgba(0, 0, 0, .6) !important; }
+#app.theme-fcm .toast-notification::after { content: ''; position: absolute; right: 0; top: 0; bottom: 0; width: 70px; pointer-events: none; opacity: .14;
+  background: repeating-linear-gradient(115deg, #fff 0 10px, transparent 10px 22px); }
+#app.theme-fcm .tn-ico { background: #fff; border-radius: 12px; box-shadow: 0 0 0 3px #1f5bd6 inset; }
+#app.theme-fcm .tn-ico svg { stroke: #1f5bd6; }
+#app.theme-fcm .toast-notification.warning .tn-ico svg { stroke: #d97706; }
+#app.theme-fcm .toast-notification.critical .tn-ico svg { stroke: #dc2626; }
+#app.theme-fcm .tn-txt strong { font-style: italic; text-transform: none; }
+#app.theme-fcm .tn-txt span { color: #c7d8ff; }
+#app.theme-fcm .tn-bar { height: 4px; background: repeating-linear-gradient(90deg, #fff 0 12px, #1f5bd6 12px 24px); }
+#app.theme-fcm .tn-art::after { background: #fff; box-shadow: 0 0 8px #fff; }
