@@ -121,11 +121,11 @@
             if (!sub) sub = await subscribeWithKey(publicKey);
             ls.set(LS.key, publicKey);
             await sync();
-            opts.toast('Push-Benachrichtigungen aktiv! 🔔', 'success');
+            opts.toast('Push-Benachrichtigungen aktiv!', 'success', { sub: 'Du erhältst ab jetzt wichtige Updates direkt auf dein Gerät.', art: '🔔' });
             return true;
         } catch (e) {
             console.warn('Push aktivieren:', e);
-            opts.toast(`Push nicht aktiviert: ${e.message}`, 'warning');
+            opts.toast('Push nicht aktiviert', 'warning', { sub: e.message });
             return false;
         } finally {
             busy = false;
@@ -150,21 +150,21 @@
         busy = false;
         render();
         document.dispatchEvent(new CustomEvent('mvbpush:change'));
-        opts.toast('Push-Benachrichtigungen ausgeschaltet', 'info');
+        opts.toast('Push-Benachrichtigungen aus', 'info', { sub: 'Du bekommst keine Meldungen mehr auf dein Gerät.', art: '🔕' });
     }
 
     async function test() {
         try {
             await sync();
             await api('/push/test', { endpoint: sub.endpoint });
-            opts.toast('Test unterwegs – gleich sollte es klingeln 🔔', 'success');
+            opts.toast('Test unterwegs', 'success', { sub: 'Gleich sollte es auf deinem Gerät klingeln.', art: '🔔' });
         } catch (e) {
             // fallback: at least show a local notification
             try {
                 const r = await getReg();
                 await r.showNotification('🔔 Test (lokal)', { body: `Server-Push gerade nicht erreichbar: ${e.message}`, icon: '/assets/icon-192.png', badge: '/assets/badge-72.png' });
             } catch (e2) { /* ignore */ }
-            opts.toast(`Server-Push fehlgeschlagen: ${e.message}`, 'warning');
+            opts.toast('Test fehlgeschlagen', 'warning', { sub: e.message });
         }
     }
 
@@ -319,11 +319,11 @@
             });
             reminders = res.reminders || reminders;
             ls.set(LS.rem, reminders);
-            opts.toast(`⏰ Wecker gestellt: ${lead} Min. vor Abfahrt`, 'success');
+            opts.toast('Wecker gestellt', 'success', { sub: `${lead} Min. vor Abfahrt meldet sich die App.`, art: '⏰' });
             render();
             return true;
         } catch (e) {
-            opts.toast(`Wecker nicht gestellt: ${e.message}`, 'warning');
+            opts.toast('Wecker nicht gestellt', 'warning', { sub: e.message });
             return false;
         }
     }

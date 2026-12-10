@@ -1039,27 +1039,92 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     window.MVBToast = (m, t) => showToast(m, t);
-    function showToast(message, type = 'info') {
+    // Benachrichtigung: Symbol-Kachel, Titel + Untertitel, optional ein Bild rechts (z. B. 🔔), × und Zeitbalken.
+    // showToast('Titel', 'success', { sub: 'Untertitel', art: '🔔', ms: 6000 }) – ohne opts wird ein langer Text
+    // an „ – “ / „: “ in Titel und Untertitel geteilt.
+    const TOAST_ICONS = {
+        success: '<path d="M5 12.5l4.2 4.2L19 7" />',
+        info: '<circle cx="12" cy="7.5" r=".6" fill="currentColor"/><path d="M12 11v6"/>',
+        warning: '<path d="M12 7v6"/><circle cx="12" cy="16.8" r=".6" fill="currentColor"/>',
+        critical: '<path d="M7 7l10 10M17 7L7 17"/>',
+    };
+    const EMOJI_END = /\s*((?:\p{Extended_Pictographic}|️|‍)+)\s*$/u;
+    const EMOJI_START = /^((?:\p{Extended_Pictographic}|️|‍)+)\s*/u;
+    function showToast(message, type = 'info', opts = {}) {
         const container = document.getElementById('toastContainer');
+        if (!container) return;
+        if (type === 'error') type = 'critical';
+        if (!TOAST_ICONS[type]) type = 'info';
+        let title = String(message == null ? '' : message).trim();
+        let sub = opts.sub || '';
+        let art = opts.art || '';
+        // a leading/trailing emoji becomes the picture on the right
+        if (!art) {
+            const e = EMOJI_END.exec(title) || EMOJI_START.exec(title);
+            if (e) { art = e[1].replace(/️/g, ''); title = title.replace(e[0], '').trim(); }
+        }
+        if (!sub && title.length > 44) {
+            const m = /^(.{6,60}?)(?:\s+[–—-]\s+|:\s+)(.+)$/.exec(title);
+            if (m) { title = m[1]; sub = m[2].charAt(0).toUpperCase() + m[2].slice(1); }
+        }
+        // the same message twice in a row: just restart the timer
+        const twin = [...container.children].find(t => t.dataset.key === `${type}|${title}|${sub}`);
+        if (twin && twin._restart) { twin._restart(); return; }
+        while (container.children.length >= 3) container.firstElementChild.remove();
+
+        const ms = opts.ms || (type === 'critical' ? 8000 : sub ? 6000 : 4500);
         const toast = document.createElement('div');
         toast.className = `toast-notification ${type}`;
-        
-        let icon = 'ℹ️';
-        if (type === 'success') icon = '✅';
-        if (type === 'warning') icon = '⚠️';
-        if (type === 'critical') icon = '🚨';
-
+        toast.dataset.key = `${type}|${title}|${sub}`;
         toast.innerHTML = `
-            <span class="toast-icon">${icon}</span>
-            <div class="toast-content">${message}</div>
-        `;
+            <span class="tn-ico" aria-hidden="true"><svg viewBox="0 0 24 24">${TOAST_ICONS[type]}</svg></span>
+            <div class="tn-txt"><strong></strong>${sub ? '<span></span>' : ''}</div>
+            ${art ? '<span class="tn-art" aria-hidden="true"></span>' : ''}
+            <button type="button" class="tn-x" aria-label="Schließen">×</button>
+            <i class="tn-bar" aria-hidden="true"></i>`;
+        toast.querySelector('strong').textContent = title;
+        if (sub) toast.querySelector('.tn-txt span').textContent = sub;
+        if (art) toast.querySelector('.tn-art').textContent = art;
         container.appendChild(toast);
-        
-        setTimeout(() => toast.classList.add('show'), 50);
-        setTimeout(() => {
+
+        let left = ms, started = 0, timer = null;
+        const bar = toast.querySelector('.tn-bar');
+        const close = () => {
+            clearTimeout(timer);
             toast.classList.remove('show');
-            setTimeout(() => toast.remove(), 400);
-        }, 5000);
+            toast.classList.add('out');
+            setTimeout(() => toast.remove(), 380);
+        };
+        const run = () => {
+            started = Date.now();
+            timer = setTimeout(close, left);
+            bar.style.transition = 'none';
+            bar.style.transform = `scaleX(${left / ms})`;
+            void bar.offsetWidth;
+            bar.style.transition = `transform ${left}ms linear`;
+            bar.style.transform = 'scaleX(0)';
+        };
+        const pause = () => {
+            if (!timer) return;
+            clearTimeout(timer); timer = null;
+            left = Math.max(800, left - (Date.now() - started));
+            const k = left / ms;
+            bar.style.transition = 'none';
+            bar.style.transform = `scaleX(${k})`;
+        };
+        toast._restart = () => { clearTimeout(timer); timer = null; left = ms; run(); toast.classList.remove('bump'); void toast.offsetWidth; toast.classList.add('bump'); };
+        toast.querySelector('.tn-x').addEventListener('click', close);
+        toast.addEventListener('mouseenter', pause);
+        toast.addEventListener('mouseleave', () => { if (!timer && toast.isConnected && !toast.classList.contains('out')) run(); });
+        // swipe away (touch)
+        let sx = null;
+        toast.addEventListener('touchstart', (e) => { sx = e.touches[0].clientX; pause(); }, { passive: true });
+        toast.addEventListener('touchmove', (e) => { if (sx == null) return; const dx = e.touches[0].clientX - sx; toast.style.transform = `translateX(${dx}px)`; toast.style.opacity = String(1 - Math.min(1, Math.abs(dx) / 220)); }, { passive: true });
+        toast.addEventListener('touchend', (e) => {
+            const dx = (e.changedTouches[0].clientX - (sx == null ? 0 : sx)); sx = null;
+            if (Math.abs(dx) > 90) close(); else { toast.style.transform = ''; toast.style.opacity = ''; run(); }
+        });
+        requestAnimationFrame(() => { toast.classList.add('show'); run(); });
     }
 
     const ariaLiveRegion = document.getElementById('ariaLive');

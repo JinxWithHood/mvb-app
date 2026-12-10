@@ -10746,3 +10746,50 @@ body:has(#app[data-view="map"]) { overflow: hidden; }
 .alerts-main .alerts-chips-row::-webkit-scrollbar { display: none; }
 .alerts-main .alert-chip-btn { flex-shrink: 0; }
 .pc-box .pc-switch .pc-sw-l::after, .pc-box .pc-switch .pc-sw-l::before { content: none; display: none; }
+
+/* ===================== Benachrichtigungen (Toasts) – neu ===================== */
+.toast-container { max-width: 520px; gap: 10px; }
+.toast-notification {
+  --tc: #22c55e; --tc2: #16a34a;
+  position: relative; display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 14px;
+  padding: 14px 14px 16px 18px; border-radius: 20px; overflow: hidden;
+  background: linear-gradient(110deg, rgba(31, 41, 46, .97), rgba(20, 28, 33, .97));
+  border: 1px solid rgba(255, 255, 255, .1);
+  box-shadow: inset 4px 0 0 var(--tc), -6px 0 22px -10px var(--tc), 0 18px 44px -14px rgba(0, 0, 0, .6) !important;
+  color: #f8fafc; backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  transform: translateY(18px) scale(.97); animation: none;
+}
+.toast-notification::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--tc) 70%, transparent), transparent); }
+.toast-notification.show { transform: none; }
+.toast-notification.out { opacity: 0; transform: translateY(10px) scale(.97); }
+.toast-notification.bump { animation: tnBump .35s ease; }
+@keyframes tnBump { 40% { transform: scale(1.03); } }
+.toast-notification.success { --tc: #22c55e; --tc2: #16a34a; }
+.toast-notification.info { --tc: #38bdf8; --tc2: #0284c7; }
+.toast-notification.warning { --tc: #f59e0b; --tc2: #d97706; }
+.toast-notification.critical { --tc: #ef4444; --tc2: #b91c1c; animation: none; }
+.tn-ico { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 14px;
+  background: linear-gradient(160deg, var(--tc), var(--tc2)); box-shadow: 0 0 18px -4px var(--tc), inset 0 1px 0 rgba(255, 255, 255, .35); }
+.tn-ico svg { width: 26px; height: 26px; fill: none; stroke: #fff; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round; }
+.toast-notification.show .tn-ico svg path:first-child { stroke-dasharray: 30; stroke-dashoffset: 30; animation: tnDraw .45s .15s ease forwards; }
+@keyframes tnDraw { to { stroke-dashoffset: 0; } }
+.tn-txt { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.tn-txt strong { font-size: 1rem; font-weight: 800; letter-spacing: -.01em; line-height: 1.25; color: #fff; }
+.tn-txt span { font-size: .84rem; line-height: 1.35; color: rgba(226, 232, 240, .72); }
+.tn-art { position: relative; font-size: 2rem; line-height: 1; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .4)); transform-origin: 50% 8%; }
+.toast-notification.show .tn-art { animation: tnRing 1s .25s ease-in-out; }
+.tn-art::after { content: ''; position: absolute; top: -2px; right: -6px; width: 8px; height: 8px; border-radius: 50%; background: var(--tc); box-shadow: 0 0 8px var(--tc); }
+@keyframes tnRing { 0%, 100% { transform: rotate(0); } 15% { transform: rotate(16deg); } 30% { transform: rotate(-14deg); } 45% { transform: rotate(10deg); } 60% { transform: rotate(-6deg); } 75% { transform: rotate(3deg); } }
+.tn-x { align-self: start; width: 28px; height: 28px; margin: -4px -2px 0 0; border: 0; border-radius: 50%; background: none; color: rgba(226, 232, 240, .6); font-size: 22px; line-height: 1; cursor: pointer; }
+.tn-x:hover { color: #fff; background: rgba(255, 255, 255, .08); }
+.tn-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, var(--tc2), var(--tc)); transform-origin: left; opacity: .85; }
+@media (max-width: 480px) {
+  .toast-notification { gap: 11px; padding: 12px 10px 14px 14px; border-radius: 18px; }
+  .tn-ico { width: 40px; height: 40px; border-radius: 12px; }
+  .tn-ico svg { width: 22px; height: 22px; }
+  .tn-art { font-size: 1.35rem; }
+  .tn-txt strong { font-size: .95rem; }
+  .tn-txt span { font-size: .8rem; }
+}
+@media (prefers-reduced-motion: reduce) { .toast-notification.show .tn-art, .toast-notification.show .tn-ico svg path:first-child, .toast-notification.bump { animation: none; stroke-dashoffset: 0; } }
