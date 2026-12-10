@@ -351,9 +351,10 @@ img {
   letter-spacing: -0.025em;
 }
 .logo-text strong {
-  font-weight: 800;
+  font-weight: 400;                 /* "Magdeburg" fett, "Mobil" normal */
   color: var(--logo-accent, #c8f7dc);
 }
+#app .logo-text strong { font-weight: 400; }
 
 .live-indicator {
   display: inline-flex;
