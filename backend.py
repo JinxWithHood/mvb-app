@@ -5290,6 +5290,56 @@ def _parse_modes(raw):
     return modes or None
 
 
+@app.route('/api/fares/check')
+def api_fares_check():
+    """Diagnosis: what does INSA answer to a tariff request? (?from=Magdeburg Hbf&to=Leipzig Hbf)"""
+    from pyhafas.types.fptf import Station as _St
+    out = {'build': (os.environ.get('RENDER_GIT_COMMIT') or '')[:7], 'tariffOffFor': max(0, round(NASA_TARIFF['off_until'] - time.time())),
+           'variants': []}
+    if not nasa_client:
+        out['error'] = 'NASA nicht verfügbar'
+        return jsonify(out)
+    o = _nasa_id_for(None, request.args.get('from') or 'Magdeburg Hbf')
+    d = _nasa_id_for(None, request.args.get('to') or 'Leipzig Hbf')
+    out['ids'] = [o, d]
+    prof = nasa_client.profile
+    when = datetime.datetime.now(local_tz) + datetime.timedelta(hours=1)
+    variants = {
+        'standard': {'jnyCl': 2, 'cType': 'PK', 'tvlrProf': [{'type': 'E'}]},
+        'redtnCard0': {'jnyCl': 2, 'cType': 'PK', 'tvlrProf': [{'type': 'E', 'redtnCard': 0}]},
+        'ohne trfReq': None,
+    }
+    for name, trf in variants.items():
+        v = {'name': name}
+        try:
+            body = prof.format_journeys_request(_St(o), _St(d), [], prof.transform_datetime_parameter_timezone(when), 0, -1,
+                                                get_profile_products(nasa_client, {k: True for k in ('tram', 'bus', 'regional', 'express', 'sbahn')}), 3)
+            body['req']['getTariff'] = True
+            if trf:
+                body['req']['trfReq'] = trf
+            else:
+                body['req'].pop('trfReq', None)
+            res = prof.request(body)
+            cons = res.res.get('outConL') or []
+            v['connections'] = []
+            for con in cons[:3]:
+                trf_res = con.get('trfRes')
+                v['connections'].append({
+                    'dur': con.get('dur'), 'keys': sorted(k for k in con.keys() if 'trf' in k.lower() or 'tarif' in k.lower() or 'price' in k.lower() or 'fare' in k.lower()),
+                    'trfRes': {k: (trf_res[k] if k != 'fareSetL' else [
+                        {'desc': fs.get('desc'), 'fares': [{'name': f.get('name'), 'prc': f.get('prc'),
+                                                            'tickets': [(t.get('name'), t.get('prc')) for t in (f.get('ticketL') or [])][:4]}
+                                                           for f in (fs.get('fareL') or [])][:6]} for fs in trf_res['fareSetL'][:3]])
+                               for k in trf_res} if isinstance(trf_res, dict) else trf_res,
+                    'ovw': con.get('ovwTrfRefL'),
+                    'parsed': _hafas_fares({'trfRes': trf_res, 'ovw': con.get('ovwTrfRefL')}),
+                })
+        except Exception as ex:
+            v['error'] = f'{ex.__class__.__name__}: {ex}'[:300]
+        out['variants'].append(v)
+    return jsonify(out)
+
+
 @app.route('/api/routes')
 def api_routes():
     """
