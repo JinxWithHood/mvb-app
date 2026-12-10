@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=16.9">
+  <link rel="stylesheet" href="styles.css?v=17.0">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -31,6 +31,8 @@
     <symbol id="i-news" viewBox="0 0 24 24"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M18 14h-8M15 18h-5M10 6h8v4h-8z"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></symbol>
     <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></symbol>
     <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
     <symbol id="i-swap" viewBox="0 0 24 24"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
@@ -461,44 +463,49 @@
 
               <!-- === ALERTS === -->
               <div class="result-tab-content" id="panel-alerts" hidden>
-                <div class="alerts-control-hub glass-card" id="alertsControlHub">
-                  <div class="alerts-hub-top">
-                    <div class="alerts-status-indicator" id="alertsStatusIndicator">
-                      <span class="status-indicator-dot" id="statusIndicatorDot"></span>
-                      <div class="status-indicator-info">
-                        <h3 class="status-indicator-title" id="alertsStatusTitle">Netzlage wird geprüft...</h3>
-                        <p class="status-indicator-subtitle" id="alertsStatusSubtitle">Stand: Live</p>
+                <div class="alerts-layout">
+                  <aside class="alerts-side" aria-label="Benachrichtigungen">
+                    <div class="alerts-push-card" id="alertsPushCard" aria-live="polite"></div>
+                  </aside>
+                  <div class="alerts-main">
+                    <div class="alerts-control-hub glass-card" id="alertsControlHub">
+                      <div class="alerts-hub-top">
+                        <div class="alerts-status-indicator" id="alertsStatusIndicator">
+                          <span class="status-indicator-dot" id="statusIndicatorDot"></span>
+                          <div class="status-indicator-info">
+                            <h3 class="status-indicator-title" id="alertsStatusTitle">Netzlage wird geprüft...</h3>
+                            <p class="status-indicator-subtitle" id="alertsStatusSubtitle">Stand: Live</p>
+                          </div>
+                        </div>
+                        <button class="alerts-refresh-btn" id="refreshAlertsBtn" aria-label="Meldungen aktualisieren" title="Meldungen aktualisieren">
+                          <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg> <span class="refresh-text">Aktualisieren</span>
+                        </button>
                       </div>
                     </div>
-                    <button class="alerts-refresh-btn" id="refreshAlertsBtn" aria-label="Meldungen aktualisieren" title="Meldungen aktualisieren">
-                      <svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg> <span class="refresh-text">Aktualisieren</span>
-                    </button>
+
+                    <div class="alerts-filter-container">
+                      <div class="alerts-search-box">
+                        <svg class="search-icon ico" aria-hidden="true"><use href="#i-search"/></svg>
+                        <input type="text" id="alertsSearchInput" class="alerts-search-input" placeholder="Nach Linie, Haltestelle, Stadtteil oder Stichwort filtern..." autocomplete="off">
+                        <button id="clearAlertsSearch" class="search-clear-btn" hidden aria-label="Suche löschen"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+                      </div>
+                      <div class="alerts-chips-row" role="tablist" aria-label="Meldungskategorien">
+                        <button class="alert-chip-btn active" data-filter="all">Alle <span class="chip-count" id="countAll">0</span></button>
+                        <button class="alert-chip-btn" data-filter="tram"><svg class="ico" aria-hidden="true"><use href="#i-tram"/></svg>Straßenbahn <span class="chip-count" id="countTram">0</span></button>
+                        <button class="alert-chip-btn" data-filter="bus"><svg class="ico" aria-hidden="true"><use href="#i-bus"/></svg>Bus &amp; SEV <span class="chip-count" id="countBus">0</span></button>
+                        <button class="alert-chip-btn" data-filter="critical"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>Nur Sperrungen <span class="chip-count" id="countCritical">0</span></button>
+                        <button class="alert-chip-btn" data-filter="mine" id="chipMine" hidden><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>Meine Linien <span class="chip-count" id="countMine">0</span></button>
+                      </div>
+                    </div>
+
+                    <div id="alertsLoading" class="loading-skeleton" hidden>
+                      <div class="skeleton-card tall"><div class="skeleton-badge"></div><div class="skeleton-lines"><div class="skeleton-text long"></div><div class="skeleton-text medium"></div></div></div>
+                      <div class="skeleton-card tall"><div class="skeleton-badge"></div><div class="skeleton-lines"><div class="skeleton-text long"></div><div class="skeleton-text medium"></div></div></div>
+                    </div>
+
+                    <div id="alertsList" class="alerts-list" role="list" aria-label="Störungsmeldungen"></div>
                   </div>
-
-                  <div class="alerts-push-card" id="alertsPushCard" aria-live="polite"></div>
                 </div>
-
-                <div class="alerts-filter-container">
-                  <div class="alerts-search-box">
-                    <svg class="search-icon ico" aria-hidden="true"><use href="#i-search"/></svg>
-                    <input type="text" id="alertsSearchInput" class="alerts-search-input" placeholder="Nach Linie, Haltestelle oder Stichwort filtern..." autocomplete="off">
-                    <button id="clearAlertsSearch" class="search-clear-btn" hidden aria-label="Suche löschen"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
-                  </div>
-
-                  <div class="alerts-chips-row" role="tablist" aria-label="Meldungskategorien">
-                    <button class="alert-chip-btn active" data-filter="all">Alle <span class="chip-count" id="countAll">0</span></button>
-                    <button class="alert-chip-btn" data-filter="tram"><svg class="ico" aria-hidden="true"><use href="#i-tram"/></svg>Straßenbahn <span class="chip-count" id="countTram">0</span></button>
-                    <button class="alert-chip-btn" data-filter="bus"><svg class="ico" aria-hidden="true"><use href="#i-bus"/></svg>Bus &amp; SEV <span class="chip-count" id="countBus">0</span></button>
-                    <button class="alert-chip-btn" data-filter="critical"><svg class="ico" aria-hidden="true"><use href="#i-alert"/></svg>Nur Sperrungen <span class="chip-count" id="countCritical">0</span></button>
-                  </div>
-                </div>
-
-                <div id="alertsLoading" class="loading-skeleton" hidden>
-                  <div class="skeleton-card tall"><div class="skeleton-badge"></div><div class="skeleton-lines"><div class="skeleton-text long"></div><div class="skeleton-text medium"></div></div></div>
-                  <div class="skeleton-card tall"><div class="skeleton-badge"></div><div class="skeleton-lines"><div class="skeleton-text long"></div><div class="skeleton-text medium"></div></div></div>
-                </div>
-
-                <div id="alertsList" class="alerts-list" role="list" aria-label="Störungsmeldungen"></div>
               </div>
 
               <!-- === TICKETS === -->
@@ -1068,12 +1075,12 @@
   <script src="maintenance.js?v=1.0"></script>
   <script src="pwa.js?v=8.0"></script>
   <script src="jinx-fx.js?v=8.1"></script>
-  <script src="live-map.js?v=11.2"></script>
+  <script src="live-map.js?v=11.3"></script>
   <script src="season.js?v=1.0"></script>
-  <script src="push.js?v=8.2"></script>
+  <script src="push.js?v=8.4"></script>
   <script src="settings.js?v=1.3"></script>
   <script src="offline.js?v=1.0"></script>
-  <script src="app.js?v=12.0"></script>
+  <script src="app.js?v=12.1"></script>
   <script src="formation.js?v=2.0"></script>
   <script src="routes.js?v=1.5"></script>
   <script src="secret.js?v=3.3"></script>

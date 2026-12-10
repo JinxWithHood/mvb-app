@@ -2162,6 +2162,7 @@
         setTimeout(() => map.invalidateSize(), 60);
         autoMe();
         livePanelForZoom();
+        setTimeout(applyFocus, 150);
         await loadNetwork();
         if (!visible) return;
         startPolling();
@@ -2178,6 +2179,20 @@
 
     LiveMap.focusTrip = (id) => focusTrip(id);
     LiveMap.panTo = (lat, lon, zoom) => { if (map) map.setView([lat, lon], zoom || map.getZoom()); };
+    LiveMap.loadLeaflet = loadLeaflet;
+    // zoom to an area (e.g. a disruption from the Meldungen tab); waits until the map exists
+    let pendingFocus = null;
+    function applyFocus() {
+        if (!map || !pendingFocus) return;
+        const pts = pendingFocus; pendingFocus = null;
+        if (pts.length === 1) map.setView(pts[0], 16);
+        else map.fitBounds(L.latLngBounds(pts), { padding: [60, 60], maxZoom: 17 });
+    }
+    LiveMap.focusArea = (pts) => {
+        if (!pts || !pts.length) return;
+        pendingFocus = pts;
+        if (map) setTimeout(applyFocus, 120);
+    };
     LiveMap.focusLine = (key) => setLineFocus(key);
 
     LiveMap.setTheme = function (t) {

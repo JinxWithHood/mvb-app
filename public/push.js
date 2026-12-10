@@ -226,23 +226,27 @@
             <button type="button" class="pc-x small" data-act="cancel-rem" data-id="${esc(r.id)}" aria-label="Wecker löschen">×</button></div>`).join('')}</div>` : '';
         const quietOn = !!prefs.quiet;
         card.innerHTML = `
-            <div class="pc-head"><div class="pc-icon on">🔔</div><div class="pc-text"><strong>Push-Benachrichtigungen aktiv</strong>
-                <span>${prefs.lines.length ? `Störungen für Linie ${prefs.lines.join(', ')}` : 'Alle neuen Störungen im MVB-Netz'}${prefs.criticalOnly ? ' · nur Sperrungen & Ausfälle' : ''}${quietOn ? ' · Nachtruhe 22–6 Uhr' : ''}</span></div>
-                <div class="pc-actions"><button type="button" class="pc-btn" data-act="test">Test</button>
-                <button type="button" class="pc-btn ghost" data-act="disable">Aus</button></div></div>
+          <section class="pc-box">
+            <h3 class="pcx-title"><span aria-hidden="true">🔔</span>Push-Benachrichtigungen</h3>
+            <div class="pc-status"><span class="pc-dot" aria-hidden="true"></span><div><strong>Push-Benachrichtigungen aktiv</strong>
+                <span>${prefs.lines.length ? `Störungen für Linie ${prefs.lines.join(', ')}` : 'Alle neuen Störungen im MVB-Netz'}${prefs.criticalOnly ? ' · nur Sperrungen & Ausfälle' : ''}${quietOn ? ' · Nachtruhe 22–6 Uhr' : ''}</span></div></div>
             <div class="pc-section pc-switches">
-                <label class="pc-switch"><input type="checkbox" data-pref="disruptions"${prefs.disruptions ? ' checked' : ''}><span></span>Neue Störungen</label>
-                <label class="pc-switch"><input type="checkbox" data-pref="criticalOnly"${prefs.criticalOnly ? ' checked' : ''}><span></span>Nur Sperrungen &amp; Ausfälle</label>
-                <label class="pc-switch"><input type="checkbox" data-pref="quiet"${quietOn ? ' checked' : ''}><span></span>Nachtruhe 22–6 Uhr</label>
+                <label class="pc-switch"><span class="pc-sw-l">Neue Störungen</span><input type="checkbox" data-pref="disruptions"${prefs.disruptions ? ' checked' : ''}><span class="pc-sw"></span></label>
+                <label class="pc-switch"><span class="pc-sw-l">Nur Sperrungen &amp; Ausfälle</span><input type="checkbox" data-pref="criticalOnly"${prefs.criticalOnly ? ' checked' : ''}><span class="pc-sw"></span></label>
+                <label class="pc-switch"><span class="pc-sw-l">Nachtruhe 22–6 Uhr</span><input type="checkbox" data-pref="quiet"${quietOn ? ' checked' : ''}><span class="pc-sw"></span></label>
             </div>
-            <div class="pc-section">
-                <span class="pc-label">Meine Linien <small>${prefs.lines.length ? '' : '(keine Auswahl = alle)'}</small></span>
-                <div class="pc-lines">${lineChips(LINES.tram)}
-                    <button type="button" class="pc-more" data-act="bus">${showBus ? 'Busse ausblenden' : '+ Buslinien'}</button></div>
-                ${showBus ? `<div class="pc-lines">${lineChips(LINES.bus)}</div>` : ''}
-            </div>
+            <div class="pc-actions-row"><button type="button" class="pc-btn wide" data-act="test">Test</button>
+                <button type="button" class="pc-btn ghost" data-act="disable">Aus</button></div>
             ${remHtml}
-            <p class="pc-hint">Tipp: In jeder Abfahrt findest du den <b>⏰ Abfahrts-Wecker</b>.</p>`;
+          </section>
+          <section class="pc-box">
+            <h3 class="pcx-title"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 5h18l-7 8.5V19l-4 1.5v-7z"/></svg>Meine Linien</h3>
+            <p class="pc-sub">${prefs.lines.length ? 'Push nur für diese Linien' : 'Keine Auswahl = alle'}</p>
+            <div class="pc-lines">${lineChips(LINES.tram)}
+                <button type="button" class="pc-more" data-act="bus">${showBus ? 'Busse ausblenden' : '+ Buslinien'}</button></div>
+            ${showBus ? `<div class="pc-lines">${lineChips(LINES.bus)}</div>` : ''}
+            <p class="pc-hint">Tipp: In jeder Abfahrt findest du den <b>⏰ Abfahrts-Wecker</b>.</p>
+          </section>`;
     }
 
     function wireCard() {
@@ -255,6 +259,7 @@
                 const n = line.dataset.line;
                 prefs.lines = prefs.lines.includes(n) ? prefs.lines.filter(x => x !== n) : [...prefs.lines, n];
                 ls.set(LS.prefs, prefs);
+                document.dispatchEvent(new CustomEvent('mvbpush:lines', { detail: prefs.lines.slice() }));
                 render();
                 syncSoon();
                 return;
@@ -399,5 +404,6 @@
         render();
     };
 
+    MVBPush.myLines = () => (prefs && Array.isArray(prefs.lines) ? prefs.lines.slice() : []);
     window.MVBPush = MVBPush;
 })();

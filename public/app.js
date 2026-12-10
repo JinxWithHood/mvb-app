@@ -3471,30 +3471,94 @@ document.addEventListener('DOMContentLoaded', () => {
         });
     });
 
+    // ---------- what an alert is about (shared by counts, filter and cards) ----------
+    // SEV only when it is really offered – "kein SEV", "SEV ist nicht möglich", "ohne Ersatzverkehr" … are not SEV
+    const SEV_RX = /\bSEV\b|schienenersatzverkehr|ersatzverkehr|ersatzbus/i;
+    const SEV_NEG_RX = /\b(kein|keine|keinen|keiner|ohne|nicht|kann\s+nicht|entfällt|entfallen|leider\s+nicht|unmöglich)\b/i;
+    function mentionsSev(alert) {
+        const text = `${alert.title || ''}. ${alert.desc || ''}`;
+        // judged per clause: "Es fährt ein SEV, Haltestelle X wird nicht bedient" is SEV; "ein SEV ist nicht möglich" is not
+        const clauses = text.split(/[,;:.!?\n]+/);
+        return clauses.some(c => SEV_RX.test(c) && !SEV_NEG_RX.test(c))
+            || lineNums(alert).some(l => !/^N/i.test(l) && +l.replace(/\D/g, '') >= 40 && +l.replace(/\D/g, '') <= 49);
+    }
+    const lineNums = (a) => (a.lines || []).map(l => String(l).replace(/^(Linie|Line|Bus|Str|Tram|SEV)\s*/i, '').trim()).filter(Boolean);
+    function classifyAlert(a) {
+        if (a._cls) return a._cls;
+        const text = `${a.title || ''} ${a.desc || ''}`.toLowerCase();
+        const nums = lineNums(a);
+        const num = (l) => parseInt(l.replace(/\D/g, ''), 10);
+        const tram = nums.some(l => !/^N/i.test(l) && num(l) >= 1 && num(l) <= 13) || /straßenbahn|\btram\b/.test(text);
+        const sev = mentionsSev(a);
+        const bus = sev || nums.some(l => /^N/i.test(l) || num(l) >= 40) || /\bbus(se|linie)?\b|buslinie/.test(text);
+        const crit = !!a.critical || /sperrung|gesperrt|ausfall|fällt aus|fallen aus|eingestellt/.test(text);
+        a._cls = { tram, bus, sev, crit, nums };
+        return a._cls;
+    }
+    // a specific label for the reason (title wins over body)
+    const REASONS = [
+        [/weihnachtsmarkt/i, '🎄 Weihnachtsmarkt'], [/stadtlauf|marathon|\blauf\b/i, '🏃 Lauf-Veranstaltung'], [/demonstration|\bdemo\b|versammlung/i, '📢 Demonstration'],
+        [/heimspiel|fußballspiel|fussballspiel/i, '⚽ Fußballspiel'], [/konzert|festival|\bfest\b|umzug|karneval|veranstaltung/i, '🎉 Veranstaltung'],
+        [/verkehrsunfall|\bunfall|\bunfalls|kollision/i, '💥 Unfall'], [/polizei|feuerwehr|notarzt|rettungs|personenschaden|bombenentschärfung|evakuierung/i, '🚨 Einsatz'],
+        [/gleisbau|gleisarbeit|bauarbeit|baustelle|straßenbau|sanierung|kanalarbeit|bauma/i, '🚧 Bauarbeiten'],
+        [/fahrleitung|weichenstörung|signalstörung|stromausfall|fahrzeugstörung|technische|defekt|havarie|rohrbruch/i, '⚙️ Technische Störung'],
+        [/unwetter|sturm|glätte|schnee|hochwasser|umgestürzte|\bbaum\b/i, '🌧️ Unwetter'], [/umleitung|umgeleitet/i, '↪️ Umleitung'],
+    ];
+    function reasonLabel(a) {
+        for (const src of [a.title || '', a.desc || '']) for (const [rx, label] of REASONS) if (rx.test(src)) return label;
+        return '';
+    }
+    // "vom 10. Dezember bis 13. Dezember", "10.12. bis 13.12.2026", "ab 10.12." → "10.12. – 13.12.2026"
+    const MONTHS = { januar: 1, februar: 2, märz: 3, maerz: 3, april: 4, mai: 5, juni: 6, juli: 7, august: 8, september: 9, oktober: 10, november: 11, dezember: 12 };
+    function alertDateRange(a) {
+        const text = `${a.title || ''} ${a.desc || ''}`;
+        const D = String.raw`(\d{1,2})\.\s*(?:(\d{1,2})\.|(Januar|Februar|März|Maerz|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember))\s*(\d{4})?`;
+        const fmt = (m, o) => {
+            const day = String(m[o]).padStart(2, '0');
+            const mon = m[o + 1] ? String(m[o + 1]).padStart(2, '0') : String(MONTHS[String(m[o + 2]).toLowerCase()]).padStart(2, '0');
+            return `${day}.${mon}.${m[o + 3] || ''}`;
+        };
+        let m = new RegExp(`${D}\\s*(?:bis|–|-|und)\\s*(?:zum\\s+|einschließlich\\s+)?${D}`, 'i').exec(text);
+        if (m) {
+            const year = m[8] || m[4] || String(new Date().getFullYear());
+            return `${fmt(m, 1).replace(/\.\d{4}$/, '.')} – ${fmt(m, 5).replace(/\.$/, '.') .replace(/\.\d{4}$/, '.')}${year}`;
+        }
+        m = new RegExp(`\\b(?:ab|seit)\\s+(?:dem\\s+|Montag,?\\s+|Dienstag,?\\s+|Mittwoch,?\\s+|Donnerstag,?\\s+|Freitag,?\\s+|Samstag,?\\s+|Sonntag,?\\s+)?${D}`, 'i').exec(text);
+        if (m) return `ab ${fmt(m, 1)}`;
+        return '';
+    }
+    function myLines() { return window.MVBPush && window.MVBPush.myLines ? window.MVBPush.myLines() : []; }
+    function isMine(a, mine) {
+        if (!mine.length) return false;
+        const nums = classifyAlert(a).nums.map(n => n.toUpperCase());
+        return mine.some(m => nums.includes(String(m).toUpperCase()));
+    }
+
     function updateCategoryCounts(alerts) {
-        let allC = alerts.length, tramC = 0, busC = 0, critC = 0;
+        let tramC = 0, busC = 0, critC = 0, mineC = 0;
+        const mine = myLines();
         alerts.forEach(a => {
-            const t = (a.title + ' ' + a.desc + ' ' + (a.lines || []).join(' ')).toLowerCase();
-            const isTram = t.includes('str') || t.includes('tram') || t.includes('bahn') || (a.lines || []).some(l => {
-                const d = parseInt(l.replace(/\D/g, ''), 10);
-                return d >= 1 && d <= 13;
-            });
-            const isBus = t.includes('bus') || t.includes('sev') || t.includes('ersatzverkehr') || (a.lines || []).some(l => {
-                const d = parseInt(l.replace(/\D/g, ''), 10);
-                return (d >= 40 && d <= 73) || l.toLowerCase().includes('n');
-            });
-            const isCrit = a.critical || t.includes('sperrung') || t.includes('ausfall') || t.includes('gesperrt');
-
-            if (isTram) tramC++;
-            if (isBus) busC++;
-            if (isCrit) critC++;
+            const c = classifyAlert(a);
+            if (c.tram) tramC++;
+            if (c.bus) busC++;
+            if (c.crit) critC++;
+            if (isMine(a, mine)) mineC++;
         });
-
-        if (countAll) countAll.textContent = allC;
+        if (countAll) countAll.textContent = alerts.length;
         if (countTram) countTram.textContent = tramC;
         if (countBus) countBus.textContent = busC;
         if (countCritical) countCritical.textContent = critC;
+        const chip = document.getElementById('chipMine');
+        if (chip) {
+            chip.hidden = !mine.length;
+            document.getElementById('countMine').textContent = mineC;
+            if (chip.hidden && currentDisruptionFilter === 'mine') {
+                currentDisruptionFilter = 'all';
+                alertChipBtns.forEach(b => b.classList.toggle('active', b.getAttribute('data-filter') === 'all'));
+            }
+        }
     }
+    document.addEventListener('mvbpush:lines', () => { updateCategoryCounts(rawDisruptionsData); applyDisruptionsFilter(); });
 
     function updateHeroNetStatus(alerts) {
         const dot = document.getElementById('heroNetDot');
@@ -3525,7 +3589,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         const hasCritical = alerts.some(a => a.critical);
-        const sevCount = alerts.filter(a => (a.title + a.desc).toLowerCase().includes('sev') || (a.title + a.desc).toLowerCase().includes('ersatzverkehr')).length;
+        const sevCount = alerts.filter(a => classifyAlert(a).sev).length;
         
         let statusSummary = `${alerts.length} ${alerts.length === 1 ? 'Meldung' : 'Meldungen'} im MVB-Netz`;
         if (sevCount > 0) {
@@ -3538,120 +3602,165 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // geometry of each alert (closed streets, detours, pin) from the live map's data
+    let disrGeo = {};
+    let disrGeoAt = 0;
+    async function loadDisruptionGeo() {
+        if (Date.now() - disrGeoAt < 60000) return;
+        try {
+            const r = await fetch(`${API_BASE}/disruptions/map`);
+            const j = await r.json();
+            disrGeo = {};
+            (j.items || []).forEach(it => { if (it.id) disrGeo[it.id] = it; });
+            disrGeoAt = Date.now();
+            document.querySelectorAll('.alert-card[data-id]').forEach(card => fillAlertMap(card));
+        } catch (e) { /* the cards work without maps */ }
+    }
+    const geoPoints = (g) => {
+        const pts = [];
+        Object.values(g.closed || {}).forEach(runs => runs.forEach(run => run.forEach(p => pts.push(p))));
+        Object.values(g.detour || {}).forEach(runs => runs.forEach(run => run.forEach(p => pts.push(p))));
+        (g.pins || []).forEach(p => pts.push([p.lat, p.lon]));
+        return pts;
+    };
+    function geoLabel(g) {
+        const streets = Object.keys(g.closed || {});
+        if (streets.length) return streets.slice(0, 2).join(', ');
+        if ((g.pins || [])[0] && g.pins[0].label) return g.pins[0].label;
+        if ((g.stops || []).length) return g.stops.slice(0, 2).map(s => (Array.isArray(s) ? s[0] : s.name || s)).join(', ');
+        return 'Betroffener Bereich';
+    }
+    let miniObserver = null;
+    function fillAlertMap(card) {
+        const g = disrGeo[card.dataset.id];
+        const box = card.querySelector('.ac-map');
+        if (!box || box.dataset.ready) return;
+        if (!g || g.done || !geoPoints(g).length) return;
+        box.dataset.ready = '1';
+        box.hidden = false;
+        card.classList.add('has-map');
+        box.querySelector('.ac-map-label').textContent = geoLabel(g);
+        const el = box.querySelector('.ac-map-canvas');
+        if (!miniObserver) miniObserver = new IntersectionObserver((entries) => entries.forEach(en => {
+            if (!en.isIntersecting) return;
+            miniObserver.unobserve(en.target);
+            drawMiniMap(en.target, disrGeo[en.target.dataset.id]);
+        }), { rootMargin: '200px' });
+        el.dataset.id = card.dataset.id;
+        miniObserver.observe(el);
+    }
+    async function drawMiniMap(el, g) {
+        if (!g || !window.LiveMap || !window.LiveMap.loadLeaflet) return;
+        let L;
+        try { L = await window.LiveMap.loadLeaflet(); } catch (e) { return; }
+        if (el._map) { el._map.remove(); el._map = null; }
+        const dark = document.getElementById('app').classList.contains('theme-dark');
+        const m = L.map(el, { zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false,
+            boxZoom: false, keyboard: false, touchZoom: false, tap: false, zoomSnap: 0.25 });
+        el._map = m;
+        const style = dark ? 'Dark' : 'Light';
+        L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${style}_Gray_Base/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 16, maxZoom: 19 }).addTo(m);
+        L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${style}_Gray_Reference/MapServer/tile/{z}/{y}/{x}`, { maxNativeZoom: 16, maxZoom: 19, opacity: 0.8 }).addTo(m);
+        Object.values(g.detour || {}).forEach(runs => runs.forEach(run => {
+            L.polyline(run, { color: dark ? '#0b0b10' : '#fff', weight: 7, opacity: 0.9 }).addTo(m);
+            L.polyline(run, { color: '#8b5cf6', weight: 4, dashArray: '8 7', opacity: 0.95 }).addTo(m);
+        }));
+        Object.values(g.closed || {}).forEach(runs => runs.forEach(run => {
+            L.polyline(run, { color: '#dc2626', weight: 14, opacity: 0.22, lineCap: 'round' }).addTo(m);
+            L.polyline(run, { color: '#dc2626', weight: 5, opacity: 0.95, lineCap: 'round' }).addTo(m);
+        }));
+        (g.pins || []).forEach(p => L.marker([p.lat, p.lon], { icon: L.divIcon({ className: 'ac-pin', html: '<span>!</span>', iconSize: [26, 26], iconAnchor: [13, 24] }), interactive: false }).addTo(m));
+        const pts = geoPoints(g);
+        if (pts.length === 1) m.setView(pts[0], 16);
+        else m.fitBounds(L.latLngBounds(pts), { padding: [22, 22], maxZoom: 17 });
+    }
+    function showOnLiveMap(id) {
+        const g = disrGeo[id];
+        switchTab('map');
+        if (g && window.LiveMap && window.LiveMap.focusArea) window.LiveMap.focusArea(geoPoints(g));
+    }
+
     function applyDisruptionsFilter() {
         if (!alertsList) return;
         alertsList.innerHTML = '';
-
-        let filtered = rawDisruptionsData.filter(a => {
-            const t = (a.title + ' ' + a.desc + ' ' + (a.lines || []).join(' ')).toLowerCase();
-            
-            // Search text match
-            if (currentDisruptionQuery && !t.includes(currentDisruptionQuery)) {
-                return false;
-            }
-
-            // Category match
-            if (currentDisruptionFilter === 'tram') {
-                return t.includes('str') || t.includes('tram') || t.includes('bahn') || (a.lines || []).some(l => {
-                    const d = parseInt(l.replace(/\D/g, ''), 10);
-                    return d >= 1 && d <= 13;
-                });
-            } else if (currentDisruptionFilter === 'bus') {
-                return t.includes('bus') || t.includes('sev') || t.includes('ersatzverkehr') || (a.lines || []).some(l => {
-                    const d = parseInt(l.replace(/\D/g, ''), 10);
-                    return (d >= 40 && d <= 73) || l.toLowerCase().includes('n');
-                });
-            } else if (currentDisruptionFilter === 'critical') {
-                return a.critical || t.includes('sperrung') || t.includes('ausfall') || t.includes('gesperrt');
-            }
+        const mine = myLines();
+        const filtered = rawDisruptionsData.filter(a => {
+            const c = classifyAlert(a);
+            const t = `${a.title} ${a.desc} ${(a.lines || []).join(' ')}`.toLowerCase();
+            if (currentDisruptionQuery && !t.includes(currentDisruptionQuery)) return false;
+            if (currentDisruptionFilter === 'tram') return c.tram;
+            if (currentDisruptionFilter === 'bus') return c.bus;
+            if (currentDisruptionFilter === 'critical') return c.crit;
+            if (currentDisruptionFilter === 'mine') return isMine(a, mine);
             return true;
         });
 
         if (!filtered.length) {
-            alertsList.innerHTML = `
-                <div class="empty-state glass-card" style="text-align:center; padding: var(--space-6);">
-                    <span style="font-size:3rem; display:block; margin-bottom:12px;">🔍</span>
-                    <p style="font-weight:600; color:var(--text-primary);">Keine passenden Meldungen gefunden</p>
-                    <p style="font-size:var(--font-size-sm); color:var(--text-secondary); margin-top:4px;">Versuche andere Suchbegriffe oder wähle die Kategorie „Alle“.</p>
-                </div>
-            `;
+            alertsList.innerHTML = rawDisruptionsData.length ? `
+                <div class="alerts-empty glass-card"><span aria-hidden="true">🔍</span><p><strong>Keine passenden Meldungen</strong>
+                Versuche andere Suchbegriffe oder wähle „Alle“.</p></div>` : `
+                <div class="alerts-empty glass-card ok"><span aria-hidden="true">✅</span><p><strong>Freie Fahrt</strong>
+                Im MVB-Netz gibt es gerade keine Meldungen.</p></div>`;
             return;
         }
 
         filtered.forEach((alert, idx) => {
-            const card = document.createElement('div');
-            card.className = 'alert-card';
-            if (alert.critical) card.classList.add('critical');
+            const c = classifyAlert(alert);
+            const card = document.createElement('article');
+            card.className = `alert-card${c.crit ? ' critical' : ''}${isMine(alert, mine) ? ' mine' : ''}`;
+            card.setAttribute('role', 'listitem');
+            if (alert.id) card.dataset.id = alert.id;
             card.style.setProperty('--i', idx);
 
-            const criticalBadge = alert.critical 
-                ? '<span class="alert-critical-badge">🚨 Sperrung / Kritisch</span>'
-                : '';
-
-            let linesHtml = '';
-            let hasSevLine = false;
-            if (alert.lines && alert.lines.length > 0) {
-                alert.lines.forEach(lineStr => {
-                    const cleanLine = lineStr.replace('Linie', '').replace('Line', '').replace('Bus', '').replace('Str', '').replace('Tram', '').replace('SEV', '').trim();
-                    if (cleanLine) {
-                        const digits = cleanLine.replace(/\D/g, '');
-                        const isMvbSev = digits && parseInt(digits, 10) >= 40 && parseInt(digits, 10) <= 49;
-                        if (isMvbSev) hasSevLine = true;
-
-                        let badgeLabel = cleanLine;
-                        let extraClass = '';
-                        if (isMvbSev) {
-                            badgeLabel = `🚌 SEV ${digits}`;
-                            extraClass = 'sev-alert-badge';
-                        } else if (cleanLine.toLowerCase().startsWith('s1') || cleanLine.toLowerCase().startsWith('s')) {
-                            badgeLabel = `🟢 ${cleanLine}`;
-                        } else if (cleanLine.toLowerCase().includes('hsb') || cleanLine.toLowerCase().includes('brocken')) {
-                            badgeLabel = `🚂 ${cleanLine}`;
-                        }
-
-                        const lineColor = JS_LINE_COLORS[digits] || JS_LINE_COLORS[cleanLine] || '#888888';
-                        const textClass = getLuminance(lineColor) > 180 ? 'dark-text' : '';
-                        linesHtml += `<span class="alert-line-badge ${textClass} ${extraClass}" style="background-color: ${lineColor}">${badgeLabel}</span>`;
-                    }
-                });
-            }
-
-            const sevBadge = hasSevLine || (alert.title && (alert.title.includes('SEV') || alert.title.includes('Schienenersatzverkehr'))) || (alert.desc && (alert.desc.includes('SEV') || alert.desc.includes('Schienenersatzverkehr')))
-                ? '<span class="alert-sev-tag">🚌 Schienenersatzverkehr (SEV)</span>'
-                : '';
+            const linesHtml = c.nums.map(clean => {
+                const digits = clean.replace(/\D/g, '');
+                const isSevLine = !/^N/i.test(clean) && digits && +digits >= 40 && +digits <= 49;
+                const color = JS_LINE_COLORS[clean] || JS_LINE_COLORS[digits] || (/^N/i.test(clean) ? '#1e3a8a' : '#64748b');
+                const textClass = getLuminance(color) > 180 ? 'dark-text' : '';
+                return `<span class="alert-line-badge ${textClass}${isSevLine ? ' sev-alert-badge' : ''}" style="background-color:${color}">${isSevLine ? 'SEV ' : ''}${escapeHtml(clean)}</span>`;
+            }).join('');
+            const reason = reasonLabel(alert);
+            const range = alertDateRange(alert);
+            const tags = [
+                c.crit ? '<span class="ac-tag crit"><i aria-hidden="true"></i>Sperrung / Kritisch</span>' : '<span class="ac-tag warn"><i aria-hidden="true"></i>Einschränkung</span>',
+                reason ? `<span class="ac-tag reason">${escapeHtml(reason)}</span>` : '',
+                c.sev ? '<span class="ac-tag sev">🚌 Ersatzverkehr (SEV)</span>' : '',
+                isMine(alert, mine) ? '<span class="ac-tag mine">★ Deine Linie</span>' : '',
+            ].join('');
 
             card.innerHTML = `
-                <div class="alert-card-header">
-                    <h4 class="alert-title">${alert.title}</h4>
-                    <div class="alert-badges-wrapper">
-                        ${sevBadge}
-                        ${criticalBadge}
-                    </div>
+                <div class="ac-body">
+                    <h4 class="alert-title">${escapeHtml(alert.title)}</h4>
+                    <div class="ac-tags">${tags}</div>
+                    ${linesHtml ? `<div class="alert-lines">${linesHtml}</div>` : ''}
+                    <p class="alert-description">${escapeHtml(alert.desc)}</p>
                 </div>
-                <p class="alert-description">${alert.desc}</p>
-                <div class="alert-card-footer">
-                    <div class="alert-lines">${linesHtml}</div>
-                    <div class="alert-footer-meta">
-                        <span class="alert-time">🕒 ${alert.time || 'Aktuell'}</span>
-                        <button class="alert-copy-btn" title="Meldung kopieren" aria-label="Meldung kopieren">📋 Kopieren</button>
-                    </div>
+                <div class="ac-map" hidden>
+                    <div class="ac-map-head"><svg class="ico" aria-hidden="true"><use href="#i-pin"/></svg><span>Karte: <b class="ac-map-label"></b></span>
+                        <button type="button" class="ac-map-open" data-act="map" title="Auf der Live-Karte zeigen"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Live-Karte</button></div>
+                    <div class="ac-map-canvas" role="img" aria-label="Karte des betroffenen Bereichs"></div>
                 </div>
-            `;
+                <footer class="ac-foot">
+                    ${range ? `<span class="ac-meta"><svg class="ico" aria-hidden="true"><use href="#i-calendar"/></svg>${escapeHtml(range)}</span>` : ''}
+                    <span class="ac-meta">Stand: ${escapeHtml(alert.time || 'aktuell')}</span>
+                    <span class="ac-actions">
+                        <button type="button" class="ac-btn" data-act="copy"><svg class="ico" aria-hidden="true"><use href="#i-copy"/></svg>Kopieren</button>
+                        <button type="button" class="ac-btn" data-act="map"><svg class="ico" aria-hidden="true"><use href="#i-map"/></svg>Auf der Karte</button>
+                    </span>
+                </footer>`;
 
-            const copyBtn = card.querySelector('.alert-copy-btn');
-            if (copyBtn) {
-                copyBtn.addEventListener('click', () => {
+            card.addEventListener('click', (e) => {
+                const b = e.target.closest('[data-act]');
+                if (!b) return;
+                if (b.dataset.act === 'copy') {
                     const textToCopy = `${alert.title}\n\n${alert.desc}\n(Quelle: MVB Verkehrsmelder / Magdeburg Mobil)`;
-                    if (navigator.clipboard) {
-                        navigator.clipboard.writeText(textToCopy).then(() => {
-                            showToast('Meldung in Zwischenablage kopiert! 📋', 'success');
-                        });
-                    }
-                });
-            }
-
+                    if (navigator.clipboard) navigator.clipboard.writeText(textToCopy).then(() => showToast('Meldung in Zwischenablage kopiert! 📋', 'success'));
+                } else if (b.dataset.act === 'map') showOnLiveMap(alert.id);
+            });
             alertsList.appendChild(card);
+            fillAlertMap(card);
         });
+        loadDisruptionGeo();
     }
 
     async function fetchDisruptions(silent = false) {
@@ -3668,6 +3777,7 @@ document.addEventListener('DOMContentLoaded', () => {
             
             alertsLoading.hidden = true;
             rawDisruptionsData = data.filter(a => a.title && a.desc);
+            disrGeoAt = 0;                                   // fresh list → fresh map geometry
 
             // Seed known IDs so we never alert on existing items
             rawDisruptionsData.forEach(item => {
