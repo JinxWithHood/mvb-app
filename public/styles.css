@@ -306,16 +306,37 @@ img {
 }
 
 .logo-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 28%;              /* same corners as the icon itself, so skin backgrounds/rings follow its shape */
-  color: #016b37;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.25));
-  transition: transform 0.35s var(--ease-spring);
+  /* glass tile with a gradient rim and a soft glow – colours come from the skin (see "Header-Logo" at the end) */
+  --logo-tile: rgba(255, 255, 255, 0.14);
+  --logo-a: rgba(255, 255, 255, 0.95);
+  --logo-b: rgba(255, 255, 255, 0.4);
+  --logo-glow: rgba(255, 255, 255, 0.22);
+  --logo-glyph: #ffffff;
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 30%;
+  border: 1.6px solid transparent;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 55%) padding-box,
+    linear-gradient(var(--logo-tile), var(--logo-tile)) padding-box,
+    linear-gradient(135deg, var(--logo-a), var(--logo-b)) border-box;
+  box-shadow: 0 0 16px -2px var(--logo-glow), 0 4px 14px -6px rgba(0, 0, 0, 0.45);
+  color: var(--logo-glyph);
+  transition: transform 0.35s var(--ease-spring), box-shadow 0.35s ease;
+}
+.logo-glyph {
+  width: 82%;
+  height: 82%;
+  filter: drop-shadow(0 0 5px var(--logo-glow));
 }
 
 .header-logo:hover .logo-mark {
   transform: rotate(-6deg) scale(1.06);
+  box-shadow: 0 0 22px 0 var(--logo-glow), 0 4px 14px -6px rgba(0, 0, 0, 0.45);
 }
 
 .logo-text {
@@ -325,8 +346,13 @@ img {
   white-space: nowrap;
 }
 
+.logo-text {
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
 .logo-text strong {
   font-weight: 800;
+  color: var(--logo-accent, #c8f7dc);
 }
 
 .live-indicator {
@@ -4549,8 +4575,8 @@ a:focus-visible,
   }
 
   .logo-mark {
-    width: 32px;
-    height: 32px;
+    width: 34px;
+    height: 34px;
   }
 
   .hero-section {
@@ -4906,10 +4932,6 @@ a:focus-visible,
   filter: drop-shadow(0 0 10px rgba(255, 0, 127, 0.7));
 }
 
-#app.theme-jinx .logo-mark {
-  color: #ff007f;
-  filter: drop-shadow(0 0 10px rgba(255, 0, 127, 0.9));
-}
 
 #app.theme-jinx .header-nav {
   background: rgba(255, 0, 127, 0.08);
@@ -9687,7 +9709,6 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
   content: 'FiF'; display: inline-block; margin-left: 8px; padding: 1px 7px; border-radius: 6px; vertical-align: 2px;
   font-size: .62em; font-weight: 900; letter-spacing: .06em; color: #04382f; background: linear-gradient(110deg, #6ee7b7, #67e8f9);
 }
-#app.theme-fif .logo-mark { color: #0b8f6a; box-shadow: 0 0 0 1.5px rgba(110, 231, 183, .55), 0 0 14px rgba(16, 185, 129, .45); }
 #app.theme-fif .nav-link.active { background: linear-gradient(110deg, #059669, #0e7490); color: #fff; box-shadow: 0 6px 18px rgba(16, 185, 129, .35); }
 
 /* hero: the photo shows through; a track runs along the bottom with a little tram on it */
@@ -9763,9 +9784,7 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
   --shadow-md: 0 16px 36px -16px rgba(0, 0, 0, 0.85);
 }
 #app.theme-wings .app-header { border-bottom: 1px solid rgba(34, 197, 94, 0.35); box-shadow: 0 1px 18px rgba(34, 197, 94, 0.18); }
-#app.theme-wings .logo-text { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; letter-spacing: .03em;
-  color: #f1f0f5; text-shadow: 0 0 14px rgba(217, 70, 239, 0.55); }
-#app.theme-wings .logo-mark { background: none !important; color: #1a1426; box-shadow: 0 0 0 1.5px rgba(232, 121, 249, .75), 0 0 16px rgba(217, 70, 239, .55); }
+#app.theme-wings .logo-text { color: #f6f3fb; }
 #app.theme-wings .nav-link.active { background: rgba(192, 38, 211, 0.22); color: #fff; box-shadow: inset 0 0 0 1px rgba(232, 121, 249, .6), 0 0 18px rgba(217, 70, 239, .35); }
 #app.theme-wings .hero-container { border: 1px solid rgba(232, 121, 249, 0.28); box-shadow: 0 0 0 1px rgba(0, 0, 0, .6), 0 30px 70px -24px rgba(0, 0, 0, .9); }
 #app.theme-wings .hero-title { font-family: Georgia, 'Times New Roman', serif; font-weight: 700; letter-spacing: .01em;
@@ -9938,7 +9957,6 @@ a.mf-btn { text-decoration: none; display: inline-flex; align-items: center; }
   font-size: .58em; font-weight: 900; font-style: italic; letter-spacing: .08em; color: #0a1d4a; background: #fff; border-radius: 4px;
   box-shadow: 3px 3px 0 #1f5bd6;
 }
-#app.theme-fcm .logo-mark { color: #1f5bd6; box-shadow: 0 0 0 2px #fff, 0 4px 12px rgba(0, 0, 0, .35); }
 #app.theme-fcm .header-nav { background: rgba(255, 255, 255, .06); border-color: rgba(255, 255, 255, .14); }
 #app.theme-fcm .nav-link.active { background: #fff; color: #0a1d4a; box-shadow: 0 6px 16px rgba(0, 0, 0, .3); }
 #app.theme-fcm .nav-link.active .ico { color: #1f5bd6; }
@@ -10877,3 +10895,23 @@ body:has(#app[data-view="map"]) { overflow: hidden; }
 .rp-more li { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: .82rem; color: var(--text-primary); }
 .rp-more li small { display: block; font-size: .72rem; color: var(--text-secondary); }
 .rp-more li b { white-space: nowrap; font-weight: 800; }
+
+
+/* -------------------------------------------------------
+   Header-Logo: Farben je Design
+   ------------------------------------------------------- */
+#app { --logo-accent: #c8f7dc; }
+#app.theme-light .logo-mark { --logo-tile: rgba(0, 70, 34, 0.42); --logo-a: rgba(255, 255, 255, 0.95); --logo-b: rgba(255, 255, 255, 0.35); --logo-glow: rgba(255, 255, 255, 0.3); }
+#app.theme-dark { --logo-accent: #4ade80; }
+#app.theme-dark .logo-mark { --logo-tile: rgba(6, 22, 14, 0.75); --logo-a: #4ade80; --logo-b: #0ea5e9; --logo-glow: rgba(74, 222, 128, 0.45); --logo-glyph: #dcfce7; }
+#app.theme-wings { --logo-accent: #b47cff; }
+#app.theme-wings .logo-mark { --logo-tile: rgba(22, 15, 36, 0.92); --logo-a: #a855f7; --logo-b: #e879f9; --logo-glow: rgba(192, 38, 211, 0.55); --logo-glyph: #eadcff; }
+#app.theme-wings .logo-text strong { background: linear-gradient(90deg, #a78bfa, #c084fc 60%, #e879f9); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
+#app.theme-wings .live-indicator { background: rgba(255, 255, 255, 0.06); border-color: rgba(255, 255, 255, 0.2); }
+#app.theme-wings .live-dot { background: #fff; box-shadow: 0 0 8px rgba(255, 255, 255, 0.9); }
+#app.theme-jinx .logo-mark { --logo-tile: #120a18; --logo-a: #ff2e97; --logo-b: #00f0ff; --logo-glow: rgba(255, 46, 151, 0.55); --logo-glyph: #ffd6ec; }
+#app.theme-fif { --logo-accent: #6ee7b7; }
+#app.theme-fif .logo-mark { --logo-tile: rgba(4, 40, 34, 0.9); --logo-a: #6ee7b7; --logo-b: #10b981; --logo-glow: rgba(16, 185, 129, 0.5); --logo-glyph: #d1fae5; }
+#app.theme-fcm { --logo-accent: #bcd4ff; }
+#app.theme-fcm .logo-mark { --logo-tile: #1f5bd6; --logo-a: #ffffff; --logo-b: #9cc0ff; --logo-glow: rgba(156, 192, 255, 0.5); --logo-glyph: #ffffff; }
+.live-indicator { font-weight: 800; letter-spacing: 0.1em; padding: 3px 9px; }
