@@ -42,6 +42,45 @@
     }
 
     const euro = (n) => Number(n).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\u00a0€';
+    const hasExpress = (c) => (c.legs || []).some((l) => l.kind === 'transit' && l.type === 'express');
+    function priceTitle(c) {
+        const p = c.price;
+        if (p.source === 'tarif') return `${p.ticket} · ${p.tariff} · per App ${euro(p.app)}`;
+        if (p.source === 'insa') return `${p.ticket}${p.tariff ? ' · ' + p.tariff : ''} · Tarifauskunft INSA`;
+        return p.partial ? 'Preis für einen Teil der Strecke' : 'Normalpreis 2. Klasse laut bahn.de';
+    }
+    function priceBox(c) {
+        const p = c.price;
+        let title, sub = [], warn = '';
+        if (p.source === 'tarif') {
+            title = `${p.ticket} · ${euro(p.amount)}`;
+            sub.push(p.tariff, `per App ${euro(p.app)}`);
+            if (p.child) sub.push(`Kind ${euro(p.child)}`);
+            sub.push(`gilt ${p.valid} Min${p.ticket === 'Kurzstrecke' ? ', nur MVB, bis zur 3. Haltestelle' : ''}`);
+            if (p.tooLong) warn = 'Die Fahrt dauert länger als die Gültigkeit – eventuell eine Tageskarte nehmen.';
+        } else if (p.source === 'insa') {
+            title = `${p.ticket} · ${fmtPrice(p)}`;
+            if (p.tariff) sub.push(p.tariff);
+            if (p.desc) sub.push(p.desc);
+            if (p.child) sub.push(`Kind ${euro(p.child)}`);
+            sub.push('Tarifauskunft INSA');
+        } else {
+            title = `${p.partial ? 'Teilpreis' : 'Normalpreis'} · ${fmtPrice(p)}`;
+            sub.push('2. Klasse laut bahn.de');
+        }
+        const express = hasExpress(c);
+        const alt = c.dticket ? 'oder mit <br><b>Deutschlandticket</b>' : (express ? '<span class="rp-no">nicht mit <br>Deutschlandticket</span>' : '');
+        const opts = (p.options || []).filter((o) => !(o.name === p.ticket && o.amount === p.amount));
+        const more = opts.length ? `<details class="rp-more"><summary>Weitere Fahrkarten (${opts.length})</summary><ul>${opts.map((o) =>
+            `<li><span>${esc(o.name)}${o.desc ? `<small>${esc(o.desc)}</small>` : ''}</span><b>${esc(euro(o.amount))}</b></li>`).join('')}</ul></details>` : '';
+        return `<div class="route-price">
+                <span class="rp-ico" aria-hidden="true"><svg class="ico"><use href="#i-ticket"/></svg></span>
+                <div class="rp-main"><strong>${esc(title)}</strong>
+                  <span>${esc(sub.join(' · '))}</span>
+                  ${warn ? `<span class="rp-warn">${esc(warn)}</span>` : ''}
+                </div>
+                <span class="rp-alt">${alt}</span>${more}</div>`;
+    }
     function fmtPrice(p) {
         if (!p || p.amount == null) return '';
         return `${p.partial ? 'ab ' : ''}${euro(p.amount)}`;
@@ -370,9 +409,7 @@
         const delayed = transit.filter(l => (l.from.delay || 0) >= 3);
         if (delayed.length && !c.cancelled) badges.push(`<span class="route-chip warn">${esc(delayed[0].label)} +${delayed[0].from.delay}</span>`);
         if (isFastest && !c.cancelled) badges.push('<span class="route-chip good">Schnellste</span>');
-        if (c.price && c.price.source === 'tarif') {
-            badges.push(`<span class="route-chip price" title="${esc(`${c.price.ticket} · ${c.price.tariff} · per App ${euro(c.price.app)}`)}"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>${esc(fmtPrice(c.price))}</span>`);
-        } else if (c.price) badges.push(`<span class="route-chip price" title="${c.price.partial ? 'Preis für einen Teil der Strecke' : 'Normalpreis 2. Klasse'}"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>${esc(fmtPrice(c.price))}</span>`);
+        if (c.price) badges.push(`<span class="route-chip price" title="${esc(priceTitle(c))}"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>${esc(fmtPrice(c.price))}</span>`);
         if (c.dticket) badges.push('<span class="route-chip good" title="Mit dem Deutschlandticket nutzbar">D-Ticket</span>');
 
         const mins = A.isNowMode() ? minutesUntil(c.dep && c.dep.iso) : null;
@@ -476,20 +513,8 @@
             <button type="button" class="route-action" data-act="share"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>Teilen</button>
             <button type="button" class="route-action" data-act="return"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>Rückfahrt</button>
         </div>`);
-        if (c.price && c.price.source === 'tarif') {
-            const p = c.price;
-            out.push(`<div class="route-price">
-                <span class="rp-ico" aria-hidden="true"><svg class="ico"><use href="#i-ticket"/></svg></span>
-                <div class="rp-main"><strong>${esc(p.ticket)} · ${esc(euro(p.amount))}</strong>
-                  <span>${esc(p.tariff)} · per App ${esc(euro(p.app))}${p.child ? ` · Kind ${esc(euro(p.child))}` : ''} · gilt ${p.valid} Min${p.ticket === 'Kurzstrecke' ? ', nur MVB, bis zur 3. Haltestelle' : ''}</span>
-                  ${p.tooLong ? '<span class="rp-warn">Die Fahrt dauert länger als die Gültigkeit – eventuell eine Tageskarte nehmen.</span>' : ''}
-                </div>
-                <span class="rp-alt">${c.dticket ? 'oder mit <br><b>Deutschlandticket</b>' : ''}</span></div>`);
-        } else if (c.price) {
-            out.push(`<p class="route-foot">${c.price.partial ? 'Teilpreis' : 'Normalpreis'} 2. Klasse laut bahn.de: <strong>${esc(fmtPrice(c.price))}</strong> · nicht mit dem Deutschlandticket (Fernverkehr).</p>`);
-        } else if (c.dticket) {
-            out.push('<p class="route-foot">Preis je nach Tarifzone (marego) · mit dem <strong>Deutschlandticket</strong> ohne Aufpreis.</p>');
-        }
+        if (c.price) out.push(priceBox(c));
+        else if (c.dticket) out.push('<p class="route-foot">Preis je nach Tarifzone (marego) · mit dem <strong>Deutschlandticket</strong> ohne Aufpreis.</p>');
         if (c.source === 'nasa') out.push('<p class="route-foot">Quelle: NASA (Mitteldeutschland).</p>');
         return out.join('');
     }

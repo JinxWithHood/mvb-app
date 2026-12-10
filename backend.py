@@ -88,16 +88,37 @@ try:
     from pyhafas.profile.base.requests.journeys import BaseJourneysRequest as _BJR
     _orig_fmt_journeys = _BJR.format_journeys_request
 
+    # INSA (NASA) also knows the fares – marego, Sachsen-Anhalt-Tarif and DB long-distance (IC/ICE).
+    # Switched off for a while by _nasa_connections if the endpoint refuses the tariff request.
+    NASA_TARIFF = {'off_until': 0.0}
+
     def _fmt_journeys_with_passlist(self, *args, **kwargs):
         body = _orig_fmt_journeys(self, *args, **kwargs)
         try:
             body['req']['getPasslist'] = True
+            if 'insa.de' in (getattr(self, 'baseUrl', '') or '') and time.time() > NASA_TARIFF['off_until']:
+                body['req']['getTariff'] = True
+                body['req']['trfReq'] = {'jnyCl': 2, 'cType': 'PK', 'tvlrProf': [{'type': 'E'}]}
         except Exception:
             pass
         return body
     _BJR.format_journeys_request = _fmt_journeys_with_passlist
+
+    from pyhafas.profile.nasa.requests.journeys import NASAJourneysRequest as _NJR
+    _orig_parse_nasa_journeys = _NJR.parse_journeys_request
+
+    def _parse_nasa_journeys_with_tariff(self, data):
+        journeys = _orig_parse_nasa_journeys(self, data)
+        try:
+            for j, raw in zip(journeys, data.res.get('outConL') or []):
+                j.tariff = {'trfRes': raw.get('trfRes'), 'ovw': raw.get('ovwTrfRefL')}
+        except Exception:
+            pass
+        return journeys
+    _NJR.parse_journeys_request = _parse_nasa_journeys_with_tariff
 except Exception as _ex:  # pragma: no cover
-    print(f"[WARN] pass list patch: {_ex}")
+    NASA_TARIFF = {'off_until': 0.0}
+    print(f"[WARN] pass list / tariff patch: {_ex}")
 
 # ---------------------------------------------------------------------------
 # Monkeypatch BaseProfile.format_products_filter to copy defaultProducts
@@ -4751,6 +4772,66 @@ def _md_price(transit, duration_min):
                 tooLong=(duration_min or 0) > t['valid'])
 
 
+_PERIOD_RX = re.compile(r'monat|woche|abo|jahres|7-tage|tages|tageskarte|24|48|72|semester|schüler|azubi|zeitkarte|\d+er[- ]?karte|mehrfahrten|fahrrad|zuschlag|gruppe|hund|1\. ?klasse|bahncard', re.I)
+_CHILD_RX = re.compile(r'kind|ermäßig|6\s*-\s*14', re.I)
+
+
+def _clean_fare_text(t):
+    parts = [re.sub(r'\s+', ' ', p).strip() for p in str(t or '').split('|')]
+    return ' · '.join(p for p in parts if p)[:120]
+
+
+def _hafas_fares(tariff):
+    """Fare info from a HAFAS TripSearch (trfRes + ovwTrfRefL) -> app price object, or None."""
+    if not tariff:
+        return None
+    trf, ovw = tariff.get('trfRes') or {}, tariff.get('ovw') or []
+    if trf.get('statusCode') not in (None, 'OK'):
+        return None
+    fares, by_ref = [], {}
+    for si, fs in enumerate(trf.get('fareSetL') or []):
+        for fi, f in enumerate(fs.get('fareL') or []):
+            tickets = f.get('ticketL') or [None]
+            for ti, t in enumerate(tickets):
+                src = t or f
+                prc = src.get('prc')
+                if not isinstance(prc, (int, float)) or prc <= 0:
+                    continue
+                name = (src.get('name') or f.get('name') or '').strip()
+                if t and f.get('name') and f.get('name') not in name:
+                    name = f"{f.get('name')} – {name}" if name else f.get('name')
+                item = {'name': name or 'Fahrkarte', 'amount': round(prc / 100, 2),
+                        'desc': _clean_fare_text(src.get('desc') or f.get('desc')), 'set': _clean_fare_text(fs.get('desc'))}
+                fares.append(item)
+                by_ref[(si, fi, ti if t else None)] = item
+                by_ref.setdefault((si, fi, None), item)
+    if not fares:
+        return None
+    single = [f for f in fares if not _PERIOD_RX.search(f['name'] + ' ' + f['desc']) and not _CHILD_RX.search(f['name'] + ' ' + f['desc'])]
+    main = None
+    for r in ovw:
+        main = by_ref.get((r.get('fareSetX', 0), r.get('fareX', 0), r.get('ticketX'))) or by_ref.get((r.get('fareSetX', 0), r.get('fareX', 0), None))
+        if main:
+            break
+    if not main or main not in single:
+        main = min(single, key=lambda f: f['amount']) if single else main
+    if not main:
+        return None
+    child = next((f for f in fares if _CHILD_RX.search(f['name'] + ' ' + f['desc'])
+                  and not _PERIOD_RX.search(f['name']) and f['set'] == main['set']), None)
+    options, seen = [], set()
+    for f in sorted(fares, key=lambda f: (f is not main, f not in single, f['amount'])):
+        key = (f['name'], f['amount'])
+        if key in seen:
+            continue
+        seen.add(key)
+        options.append({'name': f['name'], 'amount': f['amount'], 'desc': f['desc']})
+    total = trf.get('totalPrice') or {}
+    return {'amount': main['amount'], 'currency': 'EUR', 'ticket': main['name'], 'tariff': main['set'] or 'Tarifauskunft INSA',
+            'desc': main['desc'], 'child': child['amount'] if child else None, 'app': None, 'source': 'insa',
+            'partial': (total.get('prefix') or '').lower() == 'ab' and len(single) > 1, 'options': options[:10]}
+
+
 def _short_stop(name):
     n = (name or '').replace('Magdeburg, ', '')
     return n[:-len(', Magdeburg')] if n.endswith(', Magdeburg') else n
@@ -4877,8 +4958,13 @@ def _finish_connection(c):
         a, b = _parse_iso(first['from']['iso']), _parse_iso(last['to']['iso'])
         c['durationMin'] = dbweb.minutes_between(a, b) or 0
     md = _md_price(transit, c.get('durationMin'))
+    fares = c.pop('fares', None)
     if md:
         c['price'] = md                                    # in the city: the MVB/marego ticket price
+        if fares and fares.get('options'):
+            md['options'] = fares['options']
+    elif fares:
+        c['price'] = fares                                 # what INSA says: marego / Sachsen-Anhalt-Tarif / DB long-distance
     elif c['dticket']:
         c['price'] = None                                  # regional: bahn.de has no reliable single price
     c['maxDelay'] = max([abs(l['from']['delay'] or 0) for l in transit] + [abs(l['to']['delay'] or 0) for l in transit] + [0])
@@ -5098,7 +5184,18 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
         kwargs['max_changes'] = max_changes
     if min_change:
         kwargs['min_change_time'] = min_change
-    journeys = nasa_client.journeys(**kwargs) or []
+    try:
+        journeys = nasa_client.journeys(**kwargs) or []
+    except Exception as ex:
+        if time.time() <= NASA_TARIFF['off_until']:
+            raise
+        NASA_TARIFF['off_until'] = time.time() + 3600      # maybe the tariff request is the problem – retry plain
+        print(f"[WARN] NASA journeys with tariff failed ({ex.__class__.__name__}: {ex}) – retrying without")
+        try:
+            journeys = nasa_client.journeys(**kwargs) or []
+        except Exception:
+            NASA_TARIFF['off_until'] = 0.0                 # not the tariff's fault after all
+            raise
     out = []
     for j in journeys:
         legs = []
@@ -5151,6 +5248,7 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
                                     getattr(getattr(leg, 'origin', None), 'id', None)),
             })
         c = _finish_connection({'id': f'nasa-{len(out)}', 'source': 'nasa', 'legs': legs, 'price': None,
+                                'fares': _hafas_fares(getattr(j, 'tariff', None)),
                                 'durationMin': int(j.duration.total_seconds() / 60) if j.duration else 0})
         if modes and any(l['kind'] == 'transit' and l['type'] not in modes and not (l['type'] in ('sev', 'hsb') and ('bus' in modes or 'regional' in modes)) for l in c['legs']):
             continue

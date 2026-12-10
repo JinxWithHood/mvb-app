@@ -35,5 +35,54 @@ class PriceTests(unittest.TestCase):
         self.assertIsNone(b._md_price([], 5))
 
 
+# real answer shape of a HAFAS TripSearch with getTariff (taken from the pyhafas test data, VSN)
+VSN = {'trfRes': {'statusCode': 'OK', 'fareSetL': [{'desc': 'Verbund: VSN |  2 |  Startzone 200 |  Zielzone 281', 'fareL': [
+    {'name': 'Einzelfahrschein', 'desc': 'Gültig für Einzelpersonen', 'prc': 330, 'cur': 'EUR'},
+    {'name': 'Einzelfahrschein Kinder', 'desc': '6 - 14 Jahre', 'prc': 220, 'cur': 'EUR'},
+    {'name': '4er Karte', 'prc': 1150, 'cur': 'EUR'},
+    {'name': 'Tageskarte', 'prc': 700, 'cur': 'EUR'},
+    {'name': 'Monatskarte', 'prc': 7500, 'cur': 'EUR'}]}], 'totalPrice': {'amount': 330, 'currency': 'EUR', 'prefix': 'ab'}},
+    'ovw': [{'type': 'F', 'fareSetX': 0, 'fareX': 0}]}
+# newer shape with tickets per fare (DB long-distance)
+IC = {'trfRes': {'statusCode': 'OK', 'fareSetL': [{'desc': 'DB Fernverkehr', 'fareL': [
+    {'name': 'Flexpreis', 'ticketL': [{'name': 'Erwachsener', 'prc': 4290, 'desc': 'voll flexibel'}]},
+    {'name': 'Sparpreis', 'ticketL': [{'name': 'Erwachsener', 'prc': 2199}]}]}]},
+    'ovw': [{'type': 'T', 'fareSetX': 0, 'fareX': 0, 'ticketX': 0}]}
+
+
+class HafasFareTests(unittest.TestCase):
+    def test_verbund_fares(self):
+        p = b._hafas_fares(VSN)
+        self.assertEqual((p['ticket'], p['amount'], p['child']), ('Einzelfahrschein', 3.3, 2.2))
+        self.assertEqual(p['tariff'], 'Verbund: VSN · 2 · Startzone 200 · Zielzone 281')
+        self.assertEqual(p['options'][0]['name'], 'Einzelfahrschein')
+        self.assertIn('Tageskarte', [o['name'] for o in p['options']])
+
+    def test_long_distance_tickets(self):
+        p = b._hafas_fares(IC)
+        self.assertEqual((p['ticket'], p['amount']), ('Flexpreis – Erwachsener', 42.9))
+        self.assertEqual(len(p['options']), 2)
+
+    def test_nothing_usable(self):
+        self.assertIsNone(b._hafas_fares(None))
+        self.assertIsNone(b._hafas_fares({'trfRes': {'statusCode': 'NO_FARES'}}))
+        self.assertIsNone(b._hafas_fares({'trfRes': {'fareSetL': [{'fareL': [{'name': 'x', 'prc': 0}]}]}}))
+
+    def test_finish_connection_uses_fares_for_express(self):
+        leg_ = {'kind': 'transit', 'line': 'IC 2037', 'type': 'express', 'mvb': False, 'md': False, 'stops': [], 'durationMin': 50,
+                'from': b._point(None, None, 'Magdeburg Hbf'), 'to': b._point(None, None, 'Leipzig Hbf')}
+        c = b._finish_connection({'id': 'x', 'source': 'nasa', 'legs': [leg_], 'price': None, 'durationMin': 50,
+                                  'fares': b._hafas_fares(IC)})
+        self.assertEqual(c['price']['amount'], 42.9)
+        self.assertNotIn('fares', c)
+
+    def test_city_trip_keeps_mvb_price_but_gets_options(self):
+        c = b._finish_connection({'id': 'y', 'source': 'nasa', 'legs': [dict(leg(2), line='Str 2', durationMin=9,
+                                  **{'from': b._point(None, None, 'A'), 'to': b._point(None, None, 'B')})],
+                                  'price': None, 'durationMin': 9, 'fares': b._hafas_fares(VSN)})
+        self.assertEqual(c['price']['source'], 'tarif')
+        self.assertTrue(c['price']['options'])
+
+
 if __name__ == '__main__':
     unittest.main()
