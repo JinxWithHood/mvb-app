@@ -10,6 +10,9 @@
     const RECENT_KEY = 'mvb_recent_routes';
     const SAVED_KEY = 'mvb_saved_conns';
     const SAVED_MAX = 30;
+    const SEARCH_KEY = 'mvb_saved_searches';
+    const SEARCH_MAX = 20;
+    const RECENT_MAX = 12;
     const REFRESH_MS = 60000;
     const TYPE_NAMES = {
         tram: 'Straßenbahn', bus: 'Bus', sev: 'Ersatzverkehr', sbahn: 'S-Bahn', ubahn: 'U-Bahn',
@@ -158,7 +161,9 @@
         const entry = { from: { id: from.id, name: from.name, kind: from.kind }, to: { id: to.id, name: to.name, kind: to.kind } };
         const vs = activeVias();
         if (vs.length) entry.via = vs.map(v => ({ id: v.station.id, name: v.station.name, kind: v.station.kind, stay: v.stay }));
-        const list = [entry, ...getRecent().filter(r => key(r) !== key(entry))].slice(0, 5);
+        entry.at = Date.now();
+        entry.opts = optionsSnapshot();
+        const list = [entry, ...getRecent().filter(r => key(r) !== key(entry))].slice(0, RECENT_MAX);
         try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ }
         renderRecent();
     }
@@ -174,7 +179,8 @@
             anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
         }
         if (!wrap) return;
-        const list = getRecent();
+        renderSearchChips(anchor);
+        const list = getRecent().slice(0, 5);
         wrap.hidden = list.length === 0;
         wrap.innerHTML = list.length ? '<span class="quick-stations-label"><svg class="ico" aria-hidden="true"><use href="#i-route"/></svg>Strecken</span>' : '';
         list.forEach(r => {
@@ -507,9 +513,11 @@
                         to: { id: destStation.id, name: destStation.name, kind: destStation.kind },
                         via: activeVias().map(v => ({ id: v.station.id, name: v.station.name, kind: v.station.kind, stay: v.stay || 0 })),
                         params: params.toString(),
+                        opts: optionsSnapshot(),
                     },
                 };
                 if (!silent) rememberRoute(from, destStation);
+                updateSaveSearchBtn();
             }
             lastLoadedAt = Date.now();
             render();
@@ -976,10 +984,134 @@
     }
 
     // ------------------------------------------------------------------
+    // Gemerkte Suchen (Strecke + Zwischenhalte + Optionen) und Suchverlauf
+    // ------------------------------------------------------------------
+    let applyingSearch = false;
+    const searchId = (s) => [s.from.name, ...(s.via || []).map(v => `${v.name}@${v.stay || 0}`), s.to.name].join('→');
+
+    function getSavedSearches() {
+        try {
+            const l = JSON.parse(localStorage.getItem(SEARCH_KEY) || '[]');
+            return Array.isArray(l) ? l.filter(e => e && e.from && e.to && e.from.name && e.to.name) : [];
+        } catch (e) { return []; }
+    }
+
+    function putSavedSearches(list) {
+        try { localStorage.setItem(SEARCH_KEY, JSON.stringify(list.slice(0, SEARCH_MAX))); }
+        catch (e) { A.showToast('Speicher voll – lösch ein paar gemerkte Suchen', 'warning'); return false; }
+        updateSavedBadge();
+        renderRecent();
+        updateSaveSearchBtn();
+        return true;
+    }
+
+    function optionsSnapshot() {
+        const st = window.MVBSettings ? window.MVBSettings.get() : null;
+        return st ? { modes: st.modes, maxChanges: st.maxChanges, minChange: st.minChange, dticket: !!st.dticket, bike: !!st.bike } : null;
+    }
+
+    function optionsText(o) {
+        if (!o) return '';
+        const out = [];
+        if (o.dticket) out.push('nur D-Ticket');
+        if (o.maxChanges >= 0) out.push(o.maxChanges === 0 ? 'ohne Umstieg' : `max. ${o.maxChanges} Umstieg${o.maxChanges > 1 ? 'e' : ''}`);
+        if (o.minChange > 0) out.push(`${o.minChange} Min Umstiegszeit`);
+        if (o.bike) out.push('Fahrrad');
+        const modes = o.modes ? Object.keys(o.modes) : [];
+        const off = modes.filter(k => !o.modes[k]);
+        if (off.length) out.push(`ohne ${off.map(k => TYPE_NAMES[k] || k).join(', ')}`);
+        return out.join(' · ');
+    }
+
+    function isSearchSaved(sn) { return !!sn && getSavedSearches().some(e => e.id === searchId(sn)); }
+
+    function toggleSaveSearch(sn) {
+        sn = sn || state.search;
+        if (!sn) return;
+        const list = getSavedSearches();
+        const id = searchId(sn);
+        const idx = list.findIndex(e => e.id === id);
+        if (idx >= 0) {
+            list.splice(idx, 1);
+            putSavedSearches(list);
+            A.showToast('Suche nicht mehr gemerkt', 'info');
+        } else {
+            list.unshift({ id, savedAt: Date.now(), from: sn.from, to: sn.to, via: sn.via || [], opts: sn.opts || optionsSnapshot() });
+            if (!putSavedSearches(list)) return;
+            const vs = (sn.via || []).length ? ` über ${sn.via.map(v => shortName(v.name)).join(', ')}` : '';
+            A.showToast('Suche gemerkt', 'success', { sub: `${shortName(sn.from.name)} → ${shortName(sn.to.name)}${vs} – mit einem Tipp wieder da` });
+        }
+        if (savedOverlay && !savedOverlay.hidden) renderSaved();
+    }
+
+    function updateSaveSearchBtn() {
+        const b = $('routesSaveSearch');
+        if (!b) return;
+        b.hidden = !state.search;
+        const on = isSearchSaved(state.search);
+        b.classList.toggle('on', on);
+        b.setAttribute('aria-pressed', String(on));
+        b.querySelector('span').textContent = on ? 'Gemerkt' : 'Suche merken';
+        b.title = on ? 'Gemerkte Suche entfernen' : 'Diese Suche (mit Zwischenhalten) merken';
+    }
+
+    function renderSearchChips(anchor) {
+        let wrap = $('savedSearchChips');
+        if (!wrap && anchor) {
+            wrap = document.createElement('div');
+            wrap.id = 'savedSearchChips';
+            wrap.className = 'quick-stations quick-routes saved-search-chips only-routes';
+            wrap.setAttribute('aria-label', 'Gemerkte Suchen');
+            anchor.parentNode.insertBefore(wrap, anchor.nextSibling);
+        }
+        if (!wrap) return;
+        const list = getSavedSearches();
+        wrap.hidden = list.length === 0;
+        wrap.innerHTML = list.length ? '<span class="quick-stations-label"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>Gemerkt</span>' : '';
+        list.forEach(e => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'quick-station-chip route-chip saved-search-chip';
+            const vs = (e.via || []).length ? ` · über ${e.via.map(v => shortName(v.name)).join(', ')}` : '';
+            b.textContent = `${shortName(e.from.name)} → ${shortName(e.to.name)}${vs}`;
+            b.title = `${e.from.name} → ${e.to.name}${vs}${optionsText(e.opts) ? ' · ' + optionsText(e.opts) : ''}`;
+            b.addEventListener('click', () => applySearch(e, false));
+            wrap.appendChild(b);
+        });
+    }
+
+    /* Put a saved/recent search back into the form and search (now). */
+    function applySearch(e, reversed) {
+        const from = reversed ? e.to : e.from, to = reversed ? e.from : e.to;
+        applyingSearch = true;
+        try {
+            if (e.opts && window.MVBSettings) {
+                const cur = optionsSnapshot();
+                if (JSON.stringify(cur) !== JSON.stringify(e.opts)) {
+                    window.MVBSettings.set(JSON.parse(JSON.stringify(e.opts)));
+                    A.showToast('Optionen der gemerkten Suche übernommen', 'info', { sub: optionsText(e.opts) || 'Standard-Optionen' });
+                }
+            }
+        } finally { applyingSearch = false; }
+        A.setCurrentStation(from);
+        setDest(to);
+        const vs = (e.via || []).map(v => ({ station: { id: v.id, name: v.name, kind: v.kind }, text: v.name, stay: v.stay || 0 }));
+        setVias(reversed ? vs.reverse() : vs);
+        const nowBtn = $('nowBtn');
+        if (nowBtn && !A.isNowMode()) nowBtn.click();
+        setTimeMode('dep');
+        closeSaved();
+        A.switchTab('departures');
+        A.setPlanView('routes');
+        search();
+    }
+
+    // ------------------------------------------------------------------
     // Gespeicherte Verbindungen (lokal, mit Zwischenhalten)
     // ------------------------------------------------------------------
     let savedOverlay = null;
     let savedLastFocus = null;
+    let savedTab = null;
     const refreshing = new Set();
 
     const isoMs = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.getTime() : 0; };
@@ -1038,7 +1170,7 @@
     }
 
     function updateSavedBadge() {
-        const n = getSaved().filter(e => arrMs(e.conn) > Date.now()).length;
+        const n = getSaved().filter(e => arrMs(e.conn) > Date.now()).length + getSavedSearches().length;
         const b = $('savedConnsCount');
         if (b) { b.hidden = n === 0; b.textContent = String(n); }
     }
@@ -1064,11 +1196,20 @@
                     <h2 id="savedTitle"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Gespeicherte Verbindungen</h2>
                     <button type="button" class="settings-done" data-sclose>Fertig</button>
                 </div>
+                <div class="saved-tabs" role="tablist" aria-label="Was möchtest du sehen?">
+                    <button type="button" class="saved-tab" role="tab" data-tab="trips"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Fahrten<span class="saved-tab-n"></span></button>
+                    <button type="button" class="saved-tab" role="tab" data-tab="searches"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg>Suchen<span class="saved-tab-n"></span></button>
+                    <button type="button" class="saved-tab" role="tab" data-tab="history"><svg class="ico" aria-hidden="true"><use href="#i-history"/></svg>Verlauf<span class="saved-tab-n"></span></button>
+                </div>
                 <div class="settings-body saved-body"></div>
             </div>`;
         (document.getElementById('app') || document.body).appendChild(savedOverlay);
         savedOverlay.addEventListener('click', (e) => {
             if (e.target === savedOverlay || e.target.closest('[data-sclose]')) { closeSaved(); return; }
+            const tab = e.target.closest('.saved-tab');
+            if (tab) { savedTab = tab.dataset.tab; renderSaved(); return; }
+            const q = e.target.closest('[data-qact]');
+            if (q) { onSearchAction(q); return; }
             const t = e.target.closest('[data-sact]');
             if (!t) return;
             const entry = getSaved().find(x => x.id === t.closest('.saved-item').dataset.id);
@@ -1090,9 +1231,11 @@
         savedOverlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeSaved(); } });
     }
 
-    function openSaved() {
+    function openSaved(tab) {
         if (!savedOverlay) buildSaved();
         savedLastFocus = document.activeElement;
+        const upcoming = getSaved().filter(e => arrMs(e.conn) > Date.now()).length;
+        savedTab = tab || (upcoming ? 'trips' : (getSavedSearches().length ? 'searches' : (getSaved().length ? 'trips' : 'history')));
         renderSaved();
         savedOverlay.hidden = false;
         document.body.classList.add('settings-open');
@@ -1114,6 +1257,15 @@
 
     function renderSaved() {
         if (!savedOverlay) return;
+        const counts = { trips: getSaved().length, searches: getSavedSearches().length, history: getRecent().length };
+        savedOverlay.querySelectorAll('.saved-tab').forEach(t => {
+            const on = t.dataset.tab === savedTab;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', String(on));
+            const n = counts[t.dataset.tab];
+            t.querySelector('.saved-tab-n').textContent = n ? String(n) : '';
+        });
+        if (savedTab === 'searches' || savedTab === 'history') { renderSearchList(savedTab); return; }
         const body = savedOverlay.querySelector('.saved-body');
         const list = getSaved();
         const now = Date.now();
@@ -1168,6 +1320,70 @@
             <button type="button" class="saved-search" data-sact="search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>${isPast ? 'Strecke jetzt suchen' : 'In der Suche öffnen'}</button>`;
         wrap.appendChild(foot);
         return wrap;
+    }
+
+    function renderSearchList(kind) {
+        const body = savedOverlay.querySelector('.saved-body');
+        const list = kind === 'searches' ? getSavedSearches() : getRecent();
+        body.innerHTML = '';
+        if (!list.length) {
+            body.innerHTML = kind === 'searches'
+                ? `<div class="saved-empty"><span class="saved-empty-ico" aria-hidden="true"><svg class="ico"><use href="#i-star"/></svg></span>
+                    <strong>Noch keine Suche gemerkt</strong>
+                    <span>Such eine Verbindung und tippe über den Ergebnissen auf <b>„☆ Suche merken“</b> – Start, Ziel, Zwischenhalte mit Aufenthalt und deine Optionen werden gespeichert. Oder merk dir eine Suche aus dem Verlauf.</span></div>`
+                : `<div class="saved-empty"><span class="saved-empty-ico" aria-hidden="true"><svg class="ico"><use href="#i-history"/></svg></span>
+                    <strong>Noch kein Verlauf</strong><span>Deine letzten Verbindungssuchen erscheinen hier automatisch.</span></div>`;
+            return;
+        }
+        if (kind === 'history') {
+            const h = document.createElement('div');
+            h.className = 'saved-hist-head';
+            h.innerHTML = `<span>${list.length === 1 ? 'Deine letzte Suche' : `Deine letzten ${list.length} Suchen`}</span><button type="button" class="saved-clear" data-qact="clear">Verlauf löschen</button>`;
+            body.appendChild(h);
+        }
+        list.forEach((e, i) => {
+            const id = searchId(e);
+            const saved = kind === 'searches' || isSearchSaved(e);
+            const vs = (e.via || []).length ? `<span class="saved-via"><svg class="ico" aria-hidden="true"><use href="#i-via"/></svg>über ${esc(e.via.map(v => shortName(v.name) + (v.stay ? ` (${stayTxt(v.stay)})` : '')).join(', '))}</span>` : '';
+            const opt = kind === 'searches' && optionsText(e.opts) ? `<span class="saved-opts"><svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg>${esc(optionsText(e.opts))}</span>` : '';
+            const when = kind === 'history' && e.at ? new Date(e.at).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+            const row = document.createElement('div');
+            row.className = 'saved-search-row' + (kind === 'searches' ? ' is-saved' : '');
+            row.dataset.idx = String(i);
+            row.dataset.kind = kind;
+            row.innerHTML = `
+                <button type="button" class="ssr-main" data-qact="go" title="Jetzt suchen">
+                    <span class="ssr-ico" aria-hidden="true"><svg class="ico"><use href="#${kind === 'searches' ? 'i-star' : 'i-history'}"/></svg></span>
+                    <span class="ssr-text">
+                        <span class="saved-route">${esc(shortName(e.from.name))} <span aria-hidden="true">→</span> ${esc(shortName(e.to.name))}</span>
+                        ${vs}${opt}${when ? `<span class="ssr-when">${esc(when)}</span>` : ''}
+                    </span>
+                    <svg class="ico ssr-go" aria-hidden="true"><use href="#i-arrow-right"/></svg>
+                </button>
+                <div class="ssr-tools">
+                    <button type="button" class="via-tool" data-qact="back" title="Rückweg suchen" aria-label="Rückweg suchen"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg></button>
+                    <button type="button" class="via-tool ssr-star${saved ? ' on' : ''}" data-qact="star" title="${saved ? 'Nicht mehr merken' : 'Suche merken'}" aria-label="${saved ? 'Nicht mehr merken' : 'Suche merken'}" aria-pressed="${saved}"><svg class="ico" aria-hidden="true"><use href="#i-star"/></svg></button>
+                </div>`;
+            row.dataset.id = id;
+            body.appendChild(row);
+        });
+    }
+
+    function onSearchAction(btn) {
+        if (btn.dataset.qact === 'clear') {
+            try { localStorage.removeItem(RECENT_KEY); } catch (e) { /* ignore */ }
+            renderRecent();
+            renderSaved();
+            A.showToast('Verlauf gelöscht', 'info');
+            return;
+        }
+        const row = btn.closest('.saved-search-row');
+        const list = row.dataset.kind === 'searches' ? getSavedSearches() : getRecent();
+        const e = list[Number(row.dataset.idx)];
+        if (!e) return;
+        if (btn.dataset.qact === 'go') applySearch(e, false);
+        else if (btn.dataset.qact === 'back') applySearch(e, true);
+        else if (btn.dataset.qact === 'star') toggleSaveSearch({ from: e.from, to: e.to, via: e.via || [], opts: e.opts || null });
     }
 
     async function refreshSaved(entry, manual) {
@@ -1261,9 +1477,11 @@
         const va = $('viaAddBtn');
         if (va) va.addEventListener('click', addVia);
         const sb = $('savedConnsBtn');
-        if (sb) sb.addEventListener('click', openSaved);
+        if (sb) sb.addEventListener('click', () => openSaved());
+        const ss = $('routesSaveSearch');
+        if (ss) ss.addEventListener('click', () => toggleSaveSearch());
         updateSavedBadge();
-        window.addEventListener('storage', (e) => { if (e.key === SAVED_KEY) updateSavedBadge(); });
+        window.addEventListener('storage', (e) => { if (e.key === SAVED_KEY || e.key === SEARCH_KEY) { updateSavedBadge(); renderRecent(); } });
         renderVias();
         document.querySelectorAll('#timeModeGroup .plan-seg-btn').forEach(b => {
             b.addEventListener('click', () => {
@@ -1281,6 +1499,7 @@
         const si = $('stationInput');
         if (si) si.addEventListener('input', updateMode);
         document.addEventListener('mvb:settings', () => {
+            if (applyingSearch) return;
             const view = $('planRoutes');
             if (view && !view.hidden && state.params && hasDestination()) search();
         });
@@ -1345,7 +1564,7 @@
         getVias: () => activeVias().map(v => ({ id: v.station.id, name: v.station.name, stay: v.stay })),
         setVias: (list) => setVias((list || []).map(v => ({ station: v.id || v.name ? { id: v.id, name: v.name } : null, stay: v.stay || 0 }))),
         _pickVia: (i, st) => pickVia(i, st), addVia,
-        openSaved, closeSaved, getSaved: () => getSaved(),
+        openSaved, closeSaved, getSaved: () => getSaved(), getSavedSearches: () => getSavedSearches(),
         followTrip: (c) => A.openTripView(c, tripContext(c)),
     };
 
