@@ -16,6 +16,10 @@
 
     let A = null;               // window.MVBApp
     let destStation = null;
+    const VIA_MAX = 2;
+    const VIA_STAYS = [0, 5, 10, 15, 20, 30, 45, 60, 90, 120];
+    let vias = [];              // [{ station, text, stay }] – Zwischenhalte, in Reihenfolge
+    const viaRows = [];
     let timeMode = 'dep';
     let state = { conns: [], earlier: null, later: null, params: null, source: null, from: null, to: null, notice: null };
     let expanded = new Set();
@@ -148,8 +152,10 @@
 
     function rememberRoute(from, to) {
         if (!from || !to) return;
-        const key = (r) => `${r.from.name}→${r.to.name}`;
+        const key = (r) => `${r.from.name}→${(r.via || []).map(v => v.name).join('→')}→${r.to.name}`;
         const entry = { from: { id: from.id, name: from.name, kind: from.kind }, to: { id: to.id, name: to.name, kind: to.kind } };
+        const vs = activeVias();
+        if (vs.length) entry.via = vs.map(v => ({ id: v.station.id, name: v.station.name, kind: v.station.kind, stay: v.stay }));
         const list = [entry, ...getRecent().filter(r => key(r) !== key(entry))].slice(0, 5);
         try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch (e) { /* ignore */ }
         renderRecent();
@@ -173,11 +179,13 @@
             const b = document.createElement('button');
             b.type = 'button';
             b.className = 'quick-station-chip route-chip';
-            b.textContent = `${shortName(r.from.name)} → ${shortName(r.to.name)}`;
-            b.title = `${r.from.name} → ${r.to.name}`;
+            const viaTxt = (r.via || []).length ? ` · über ${(r.via || []).map(v => shortName(v.name)).join(', ')}` : '';
+            b.textContent = `${shortName(r.from.name)} → ${shortName(r.to.name)}${viaTxt}`;
+            b.title = `${r.from.name} → ${r.to.name}${viaTxt}`;
             b.addEventListener('click', () => {
                 A.setCurrentStation(r.from);
                 setDest(r.to);
+                setVias((r.via || []).map(v => ({ station: { id: v.id, name: v.name, kind: v.kind }, text: v.name, stay: v.stay || 0 })));
                 A.submit();
             });
             wrap.appendChild(b);
@@ -226,6 +234,171 @@
     }
 
     // ------------------------------------------------------------------
+    // Zwischenhalte ("über")
+    // ------------------------------------------------------------------
+    const stayLabel = (m) => !m ? 'Kein Aufenthalt' : (m < 60 ? `${m} Min Aufenthalt` : (m === 90 ? '1½ Std Aufenthalt' : `${m / 60} Std Aufenthalt`));
+    const activeVias = () => vias.filter(v => v.station && v.station.name);
+    const resultsShown = () => !!(state.params && hasDestination());
+
+    function createViaRow(i) {
+        const row = document.createElement('div');
+        row.className = 'via-row search-field';
+        row.dataset.i = String(i);
+        row.hidden = true;
+        row.innerHTML = `
+            <div class="via-head">
+                <label class="field-label" for="viaInput${i}">Über <span class="via-step">Zwischenhalt ${i + 1}</span></label>
+                <div class="via-tools">
+                    <button type="button" class="via-tool via-move" title="Reihenfolge tauschen" aria-label="Zwischenhalt ${i + 1} ${i ? 'nach oben' : 'nach unten'}"><svg class="ico" aria-hidden="true"><use href="#i-up"/></svg></button>
+                    <button type="button" class="via-tool via-remove" title="Zwischenhalt entfernen" aria-label="Zwischenhalt ${i + 1} entfernen"><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
+                </div>
+            </div>
+            <div class="input-wrapper via-wrap">
+                <span class="via-ico" aria-hidden="true"><svg class="ico"><use href="#i-via"/></svg><b>${i + 1}</b></span>
+                <input type="text" id="viaInput${i}" class="widget-input" placeholder="Haltestelle, über die du fahren willst…" autocomplete="off" enterkeyhint="search"
+                       aria-label="Zwischenhalt ${i + 1}" aria-autocomplete="list" aria-controls="viaSug${i}" aria-expanded="false">
+                <ul id="viaSug${i}" class="suggestions-list" role="listbox" aria-label="Vorschläge für Zwischenhalt ${i + 1}" hidden></ul>
+            </div>
+            <div class="via-opts">
+                <label class="via-stay"><svg class="ico" aria-hidden="true"><use href="#i-clock"/></svg>
+                    <select aria-label="Aufenthalt am Zwischenhalt ${i + 1}">${VIA_STAYS.map(m => `<option value="${m}">${stayLabel(m)}</option>`).join('')}</select>
+                </label>
+                <span class="via-note">Wird garantiert angefahren</span>
+            </div>`;
+        const input = row.querySelector('input');
+        const sug = row.querySelector('.suggestions-list');
+        A.setupAutocomplete(input, sug, null, (st) => pickVia(Number(row.dataset.i), st), () => A.submit());
+        input.addEventListener('input', () => {
+            const v = vias[Number(row.dataset.i)];
+            if (!v) return;
+            v.text = input.value;
+            if (v.station && input.value.trim() !== v.station.name) v.station = null;
+            row.classList.toggle('picked', !!v.station);
+        });
+        row.querySelector('select').addEventListener('change', (e) => {
+            const v = vias[Number(row.dataset.i)];
+            if (!v) return;
+            v.stay = parseInt(e.target.value, 10) || 0;
+            renderVias();
+            if (resultsShown() && v.station) search();
+        });
+        row.querySelector('.via-remove').addEventListener('click', () => removeVia(Number(row.dataset.i)));
+        row.querySelector('.via-move').addEventListener('click', () => moveVia());
+        return row;
+    }
+
+    function ensureViaRows() {
+        const list = $('viaList');
+        if (!list || viaRows.length) return;
+        for (let i = 0; i < VIA_MAX; i++) {
+            const r = createViaRow(i);
+            list.appendChild(r);
+            viaRows.push(r);
+        }
+    }
+
+    function renderVias() {
+        ensureViaRows();
+        viaRows.forEach((row, i) => {
+            const v = vias[i];
+            row.hidden = !v;
+            if (!v) return;
+            const input = row.querySelector('input');
+            if (document.activeElement !== input) input.value = v.station ? v.station.name : (v.text || '');
+            row.querySelector('select').value = String(v.stay || 0);
+            row.querySelector('.via-move').hidden = vias.length < 2;
+            row.classList.toggle('picked', !!v.station);
+            row.classList.toggle('has-stay', !!v.stay);
+            row.querySelector('.via-note').textContent = v.stay
+                ? `Mind. ${v.stay < 60 ? v.stay + ' Min' : (v.stay === 90 ? '1½ Std' : v.stay / 60 + ' Std')} vor Ort, dann geht's weiter`
+                : 'Wird garantiert angefahren';
+        });
+        const add = $('viaAddBtn'), hint = $('viaAddHint'), block = $('viaBlock');
+        if (add) add.hidden = vias.length >= VIA_MAX;
+        if (hint) hint.textContent = vias.length ? 'noch 1 möglich' : 'bis zu 2';
+        if (block) block.classList.toggle('has-vias', vias.length > 0);
+    }
+
+    function setVias(list) {
+        vias = (list || []).slice(0, VIA_MAX).map(v => ({ station: v.station || null, text: v.text || (v.station && v.station.name) || '', stay: v.stay || 0 }));
+        renderVias();
+    }
+
+    function addVia() {
+        if (vias.length >= VIA_MAX) return;
+        vias.push({ station: null, text: '', stay: 0 });
+        renderVias();
+        const row = viaRows[vias.length - 1];
+        row.classList.remove('enter'); void row.offsetWidth; row.classList.add('enter');
+        setTimeout(() => row.querySelector('input').focus(), 30);
+    }
+
+    function removeVia(i) {
+        const had = vias[i] && vias[i].station;
+        vias.splice(i, 1);
+        renderVias();
+        if (had && resultsShown()) search();
+    }
+
+    function moveVia() {
+        if (vias.length < 2) return;
+        vias.reverse();
+        renderVias();
+        viaRows.forEach(r => { r.classList.remove('moved'); void r.offsetWidth; r.classList.add('moved'); });
+        if (resultsShown() && activeVias().length === 2) search();
+    }
+
+    function pickVia(i, st) {
+        if (!vias[i]) vias[i] = { station: null, text: '', stay: 0 };
+        vias[i].station = st;
+        vias[i].text = st ? st.name : '';
+        const sug = viaRows[i] && viaRows[i].querySelector('.suggestions-list');
+        if (sug) { sug.hidden = true; viaRows[i].querySelector('input').setAttribute('aria-expanded', 'false'); }
+        renderVias();
+        if (resultsShown()) search();
+    }
+
+    /* Resolve typed but not picked vias, drop empty rows, refuse duplicates. false = stop the search. */
+    async function resolveVias(from, to) {
+        const before = vias.length;
+        vias = vias.filter(v => (v.station && v.station.name) || (v.text || '').trim());
+        if (vias.length !== before) renderVias();
+        for (let i = 0; i < vias.length; i++) {
+            const v = vias[i];
+            if (!v.station) {
+                const st = await A.resolveStationFromText(v.text.trim());
+                if (!st) {
+                    A.showToast(`Zwischenhalt „${v.text.trim()}“ nicht gefunden – wähle ihn am besten aus der Liste`, 'warning');
+                    viaRows[i].querySelector('input').focus();
+                    return false;
+                }
+                v.station = st;
+                v.text = st.name;
+            }
+        }
+        renderVias();
+        const same = (a, b) => a && b && (String(a.id || '') && String(a.id) === String(b.id) || a.name === b.name);
+        for (let i = 0; i < vias.length; i++) {
+            const st = vias[i].station;
+            if (same(st, from) || same(st, to)) {
+                A.showToast(`„${shortName(st.name)}“ ist schon ${same(st, from) ? 'Start' : 'Ziel'} – als Zwischenhalt brauchst du einen anderen Halt`, 'warning');
+                viaRows[i].querySelector('input').focus();
+                return false;
+            }
+        }
+        if (vias.length === 2 && same(vias[0].station, vias[1].station)) {
+            A.showToast('Zweimal derselbe Zwischenhalt 🙃', 'warning');
+            return false;
+        }
+        return true;
+    }
+
+    function viaSummary() {
+        const vs = activeVias();
+        return vs.length ? `über ${vs.map(v => shortName(v.station.name)).join(', ')}` : '';
+    }
+
+    // ------------------------------------------------------------------
     // Search
     // ------------------------------------------------------------------
     function buildParams(page) {
@@ -249,6 +422,11 @@
             if (s.dticket) p.set('dticket', '1');
             if (s.bike) p.set('bike', '1');
         }
+        activeVias().forEach(v => {
+            p.append('via', v.station.id || '');
+            p.append('viaName', v.station.name || '');
+            p.append('viaStay', String(v.stay || 0));
+        });
         if (page) p.set('page', page);
         return p;
     }
@@ -274,6 +452,7 @@
                 A.showToast('Start und Ziel sind gleich 🙃', 'warning');
                 return;
             }
+            if (!(await resolveVias(from, to))) return;
         }
         if (!destStation) return;
 
@@ -319,6 +498,7 @@
                 state = {
                     conns: incoming, earlier: data.earlier, later: data.later, params,
                     source: data.source, from: data.from, to: data.to, notice: data.notice || null,
+                    viaNone: data.viaNone || null, via: activeVias().map(v => ({ name: v.station.name, stay: v.stay })),
                 };
                 if (!silent) rememberRoute(from, destStation);
             }
@@ -372,7 +552,8 @@
         const fromN = shortName((state.from && state.from.name) || from.name);
         const toN = shortName((state.to && state.to.name) || (destStation && destStation.name));
         const when = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-        setMeta(`${fromN} → ${toN}`, `${conns.length} ${conns.length === 1 ? 'Verbindung' : 'Verbindungen'} · ${timeMode === 'arr' ? 'Ankunft' : 'Abfahrt'} · Echtzeit von ${when}`);
+        const viaTxt = (state.via || []).length ? `über ${(state.via || []).map(v => shortName(v.name)).join(', ')} · ` : '';
+        setMeta(`${fromN} → ${toN}`, `${viaTxt}${conns.length} ${conns.length === 1 ? 'Verbindung' : 'Verbindungen'} · ${timeMode === 'arr' ? 'Ankunft' : 'Abfahrt'} · Echtzeit von ${when}`);
 
         const notice = $('routesNotice');
         if (notice) {
@@ -384,8 +565,14 @@
         if (!conns.length) {
             empty.hidden = false;
             const et = empty.querySelector('.empty-title'), es = empty.querySelector('.empty-subtitle');
-            if (et) et.textContent = 'Keine Verbindung gefunden';
-            if (es) es.textContent = 'Probier eine andere Uhrzeit, mehr Verkehrsmittel oder mehr Umstiege in den Optionen.';
+            if (state.viaNone && state.viaNone.length) {
+                const stays = (state.via || []).some(v => v.stay);
+                if (et) et.textContent = `Keine Verbindung über ${state.viaNone.map(shortName).join(' und ')}`;
+                if (es) es.textContent = `Keine Fahrt kommt ${state.viaNone.length > 1 ? 'in dieser Reihenfolge ' : ''}dort vorbei${stays ? ' – oder es bleibt nicht genug Zeit für den Aufenthalt' : ''}. Probier eine andere Uhrzeit${stays ? ', einen kürzeren Aufenthalt' : ''} oder entferne einen Zwischenhalt.`;
+            } else {
+                if (et) et.textContent = 'Keine Verbindung gefunden';
+                if (es) es.textContent = 'Probier eine andere Uhrzeit, mehr Verkehrsmittel oder mehr Umstiege in den Optionen.';
+            }
         } else {
             empty.hidden = true;
         }
@@ -424,6 +611,7 @@
                 <span class="route-times">${timeHtml(c.dep, true)}<span class="route-arrow" aria-hidden="true">→</span>${timeHtml(c.arr, true)}</span>
                 <span class="route-meta">${esc(fmtDur(c.durationMin))} · ${esc(fmtTransfers(c.transfers))}${countdown ? ' · ' + countdown : ''}</span>
                 ${fromLine(c)}
+                ${viaLine(c)}
                 <span class="route-badges">${badges.join('')}</span>
                 ${bar(c)}
                 <span class="route-toggle-hint"><span>${open ? 'Weniger' : 'Details'}</span><span class="chev" aria-hidden="true">▾</span></span>
@@ -456,6 +644,24 @@
         return `<span class="route-from">${walk ? `<span class="rf-walk">🚶 ${esc(walk.durationMin)} Min zu</span> ` : ''}${lineBadge(first, true)} ab <strong>${esc(shortName(first.from.name))}</strong>${platTxt}</span>`;
     }
 
+    const stayTxt = (m) => m >= 60 ? `${Math.floor(m / 60)} Std${m % 60 ? ' ' + (m % 60) + ' Min' : ''}` : `${m} Min`;
+    function viaLine(c) {
+        if (!(c.via || []).length) return '';
+        const items = c.via.map(v => {
+            const when = v.through ? (v.arr || v.dep || '') : (v.arr && v.dep && v.arr !== v.dep ? `${v.arr}–${v.dep}` : (v.arr || v.dep || ''));
+            const extra = !v.through && v.stayMin ? ` · ${stayTxt(v.stayMin)}` : '';
+            return `<span class="rv-item"><svg class="ico" aria-hidden="true"><use href="#i-via"/></svg><b>${esc(shortName(v.name))}</b><span class="rv-time">${esc(when)}${esc(extra)}</span></span>`;
+        });
+        return `<span class="route-via" aria-label="über ${esc(c.via.map(v => shortName(v.name)).join(', '))}"><span class="rv-label">über</span>${items.join('<span class="rv-sep" aria-hidden="true">›</span>')}</span>`;
+    }
+
+    function viaTag(c, n) {
+        const v = (c.via || [])[n - 1];
+        if (!v) return '';
+        const txt = v.through ? `Zwischenhalt ${n} · Durchfahrt` : `Zwischenhalt ${n}${v.stayMin ? ' · ' + stayTxt(v.stayMin) + ' Aufenthalt' : ''}`;
+        return `<span class="tl-via-tag"><svg class="ico" aria-hidden="true"><use href="#i-via"/></svg>${esc(txt)}</span>`;
+    }
+
     function bar(c) {
         const parts = [];
         c.legs.forEach(l => {
@@ -486,8 +692,8 @@
             const it = items[i];
             if (it.kind === 'transit') {
                 rows.push(stopRow({ name: it.from.name, dep: it.from, arr: pending && pending.pt, transfer: pending && pending.tr,
-                    top: prevSeg, bottom: { color: it.color }, cancelled: it.cancelled }));
-                rows.push(rideRow(it, i));
+                    top: prevSeg, bottom: { color: it.color }, cancelled: it.cancelled, c }));
+                rows.push(rideRow(it, i, c));
                 pending = null;
                 const tr = items[i + 1], nxt = items[i + 2];
                 const sameStop = tr && tr.kind === 'transfer' && nxt && nxt.kind === 'transit' &&
@@ -500,13 +706,13 @@
                 }
                 const after = items[i + 1];
                 rows.push(stopRow({ name: it.to.name, arr: it.to, top: { color: it.color },
-                    bottom: after ? { walk: true } : null, last: !after }));
+                    bottom: after ? { walk: true } : null, last: !after, c }));
                 prevSeg = after ? { walk: true } : null;
             } else {
                 rows.push(walkRow(it));
                 prevSeg = { walk: true };
-                if (i === 0) rows.unshift(stopRow({ name: it.from.name, dep: it.from, top: null, bottom: { walk: true }, start: true }));
-                if (i === items.length - 1) rows.push(stopRow({ name: it.to.name, arr: it.to, top: { walk: true }, bottom: null, last: true }));
+                if (i === 0) rows.unshift(stopRow({ name: it.from.name, dep: it.from, top: null, bottom: { walk: true }, start: true, c }));
+                if (i === items.length - 1) rows.push(stopRow({ name: it.to.name, arr: it.to, top: { walk: true }, bottom: null, last: true, c }));
             }
         }
         const transit = items.filter(l => l.kind === 'transit');
@@ -552,15 +758,20 @@
             transfer = `<span class="tl-transfer ${cls}"><svg class="ico" aria-hidden="true"><use href="#${cls ? 'i-alert' : 'i-swap'}"/></svg>${esc(txt)}</span>`;
         }
         const tag = o.last ? '<span class="tl-goal">Ziel</span>' : (o.start ? '<span class="tl-goal start">Start</span>' : '');
-        return `<div class="tl-row tl-stop${o.cancelled ? ' cancelled' : ''}">
+        const viaN = (o.dep && o.dep.via) || (o.arr && o.arr.via) || 0;
+        const viaHtml = viaN && o.c ? viaTag(o.c, viaN) : '';
+        return `<div class="tl-row tl-stop${o.cancelled ? ' cancelled' : ''}${viaN ? ' is-via' : ''}">
             <div class="tl-time">${time}</div>
             ${railHtml(o.top, o.bottom, dotColor, { split, end: o.last })}
-            <div class="tl-body"><div class="tl-stopline"><strong>${esc(o.name)}</strong>${platformTag(pt)}${delayTag(pt)}${tag}</div>${transfer}</div>
+            <div class="tl-body"><div class="tl-stopline"><strong>${esc(o.name)}</strong>${platformTag(pt)}${delayTag(pt)}${tag}</div>${viaHtml}${transfer}</div>
         </div>`;
     }
 
-    function rideRow(l, i) {
+    function rideRow(l, i, c) {
         const stops = l.stops || [];
+        const viaStops = stops.filter(st => st.via);
+        const viaPass = viaStops.length ? `<div class="tl-via-pass">${viaStops.map(st =>
+            `<span><svg class="ico" aria-hidden="true"><use href="#i-via"/></svg>fährt über <b>${esc(st.name)}</b>${st.planned ? ` · ${esc(st.rt || st.planned)}` : ''}<em>Zwischenhalt ${st.via}</em></span>`).join('')}</div>` : '';
         const notes = l.notes || [];
         const attrs = (l.attrs || []).length ? `<span class="tl-attrs">${(l.attrs || []).map(esc).join(' · ')}</span>` : '';
         const noteHtml = notes.length ? `<div class="tl-notes"><p>${esc(notes[0])}</p>${notes.length > 1 || notes[0].length > 90 ? '<button type="button" class="tl-more">mehr</button>' : ''}${notes.slice(1).map(n => `<p class="extra">${esc(n)}</p>`).join('')}</div>` : '';
@@ -570,8 +781,9 @@
             <div class="tl-body">
                 <div class="tl-line">${lineBadge(l)}<span class="tl-dir">${esc(l.direction || '')}</span></div>
                 <span class="tl-sub">${esc(l.type === 'bus' && l.mvb === false ? 'Regionalbus' : (TYPE_NAMES[l.type] || ''))}${l.operator ? ' · ' + esc(l.operator) : ''}</span>
+                ${viaPass}
                 ${stops.length ? `<button type="button" class="tl-stops-toggle" aria-expanded="false">${stops.length} Zwischenhalt${stops.length > 1 ? 'e' : ''}<span aria-hidden="true">▾</span></button>
-                <ol class="tl-stops" hidden>${stops.map(st => `<li${st.cancelled ? ' class="cancelled"' : ''}><span class="ls-time">${esc(st.rt || st.planned || '')}</span><span class="ls-name">${esc(st.name)}</span>${st.delay > 0 ? `<span class="ls-delay">+${st.delay}</span>` : ''}</li>`).join('')}</ol>` : ''}
+                <ol class="tl-stops" hidden>${stops.map(st => `<li class="${st.cancelled ? 'cancelled' : ''}${st.via ? ' is-via' : ''}"><span class="ls-time">${esc(st.rt || st.planned || '')}</span><span class="ls-name">${esc(st.name)}</span>${st.delay > 0 ? `<span class="ls-delay">+${st.delay}</span>` : ''}</li>`).join('')}</ol>` : ''}
                 ${noteHtml}
                 ${attrs}
                 ${l.trainCat && l.trainNum && l.fromEva ? `<div class="fm-leg" data-leg="${i}"></div>` : ''}
@@ -690,7 +902,8 @@
         const to = (state.to && state.to.name) || (destStation && destStation.name);
         const lines = c.legs.filter(l => l.kind === 'transit').map(l =>
             `${l.from.rt || l.from.planned} ${l.label} ab ${l.from.name}${l.from.platform ? ' (' + l.from.platform + ')' : ''} → ${l.to.name} an ${l.to.rt || l.to.planned}`);
-        const text = `🚋 ${shortName(from)} → ${shortName(to)}\n${c.dep.rt || c.dep.planned} – ${c.arr.rt || c.arr.planned} · ${fmtDur(c.durationMin)} · ${fmtTransfers(c.transfers)}\n\n${lines.join('\n')}\n\nGefunden mit Magdeburg Mobil`;
+        const viaTxt = (c.via || []).length ? ` (über ${c.via.map(v => shortName(v.name)).join(', ')})` : '';
+        const text = `🚋 ${shortName(from)} → ${shortName(to)}${viaTxt}\n${c.dep.rt || c.dep.planned} – ${c.arr.rt || c.arr.planned} · ${fmtDur(c.durationMin)} · ${fmtTransfers(c.transfers)}\n\n${lines.join('\n')}\n\nGefunden mit Magdeburg Mobil`;
         if (navigator.share) {
             navigator.share({ title: 'Meine Verbindung', text }).catch(() => {});
         } else if (navigator.clipboard) {
@@ -705,6 +918,7 @@
         if (!to) return;
         A.setCurrentStation(to);
         setDest(from);
+        if (vias.length > 1) { vias.reverse(); renderVias(); }
         A.announceToScreenReader('Rückfahrt wird gesucht.');
         search();
     }
@@ -727,6 +941,7 @@
         const to = destStation || { id: di.value.trim(), name: di.value.trim() };
         A.setCurrentStation(to);
         setDest(from);
+        if (vias.length > 1) { vias.reverse(); renderVias(); }
         A.announceToScreenReader('Start und Ziel getauscht.');
         const view = $('planRoutes');
         if (view && !view.hidden && state.params) search();
@@ -757,6 +972,9 @@
         });
         const sw = $('swapBtn');
         if (sw) sw.addEventListener('click', swap);
+        const va = $('viaAddBtn');
+        if (va) va.addEventListener('click', addVia);
+        renderVias();
         document.querySelectorAll('#timeModeGroup .plan-seg-btn').forEach(b => {
             b.addEventListener('click', () => {
                 setTimeMode(b.dataset.timemode);
@@ -834,6 +1052,9 @@
 
     window.MVBRoutes = {
         search, hasDestination, setDest, onViewChange, getDest: () => destStation,
+        getVias: () => activeVias().map(v => ({ id: v.station.id, name: v.station.name, stay: v.stay })),
+        setVias: (list) => setVias((list || []).map(v => ({ station: v.id || v.name ? { id: v.id, name: v.name } : null, stay: v.stay || 0 }))),
+        _pickVia: (i, st) => pickVia(i, st), addVia,
         followTrip: (c) => A.openTripView(c, tripContext(c)),
     };
 

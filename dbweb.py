@@ -245,7 +245,7 @@ def departures_raw(lid, when, duration_min=60, products=None, arrivals=False, ma
 
 
 def journeys_raw(from_lid, to_lid, when, arrive=False, products=None, max_changes=None,
-                 min_change=None, d_ticket=False, bike=False, paging=None):
+                 min_change=None, d_ticket=False, bike=False, paging=None, via=None):
     body = {
         'abfahrtsHalt': from_lid,
         'ankunftsHalt': to_lid,
@@ -269,6 +269,8 @@ def journeys_raw(from_lid, to_lid, when, arrive=False, products=None, max_change
         body['minUmstiegszeit'] = int(min_change)
     if paging:
         body['pagingReference'] = paging
+    if via:
+        body['zwischenhalte'] = [{'id': v['lid'], 'aufenthaltsdauer': int(v.get('stay') or 0)} for v in via[:2]]
     return _request('POST', '/angebote/fahrplan', body=body, ttl=20, timeout=15)
 
 

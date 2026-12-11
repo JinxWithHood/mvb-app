@@ -96,6 +96,10 @@ try:
         body = _orig_fmt_journeys(self, *args, **kwargs)
         try:
             body['req']['getPasslist'] = True
+            stays = getattr(_VIA_STAY_TL, 'stays', None) if '_VIA_STAY_TL' in globals() else None
+            for vl, st in zip(body['req'].get('viaLocL') or [], stays or []):
+                if st:
+                    vl['min'] = int(st)                      # minimum stay at the via stop
             if 'insa.de' in (getattr(self, 'baseUrl', '') or '') and time.time() > NASA_TARIFF['off_until']:
                 body['req']['getTariff'] = True
                 body['req']['trfReq'] = {'jnyCl': 2, 'cType': 'PK', 'tvlrProf': [{'type': 'E'}]}
@@ -4869,6 +4873,148 @@ def _short_stop(name):
 # ---------------------------------------------------------------------------
 # bahn.de -> app formats
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# Via ("über"): up to two stops the journey has to pass – asked from every source natively,
+# then checked again on every single connection, so nothing comes back that skips a via.
+# ---------------------------------------------------------------------------
+VIA_MAX = 2
+VIA_STAYS = (0, 5, 10, 15, 20, 30, 45, 60, 90, 120)
+
+
+def _db_eva(h):
+    h = h or {}
+    if h.get('extId'):
+        return str(h['extId'])
+    m = re.search(r'@L=(\d+)@', h.get('id') or '')
+    return m.group(1) if m else ''
+
+
+def _parse_vias(args):
+    ids, names, stays = args.getlist('via'), args.getlist('viaName'), args.getlist('viaStay')
+    out = []
+    for i in range(min(VIA_MAX, max(len(ids), len(names)))):
+        vid = (ids[i] if i < len(ids) else '').strip()
+        name = (names[i] if i < len(names) else '').strip()
+        if not (vid or name):
+            continue
+        try:
+            stay = int(stays[i]) if i < len(stays) else 0
+        except ValueError:
+            stay = 0
+        stay = max(0, min(240, stay))
+        out.append({'id': vid, 'name': name or vid, 'stay': stay})
+    return out
+
+
+def _via_keys(name):
+    """Comparable spellings of a stop name: 'Magdeburg, Hauptbahnhof/Willy-Brandt-Platz' ~ 'Magdeburg Hbf'."""
+    raw = (name or '').lower()
+    variants = [raw]
+    if ',' in raw:
+        variants.append(raw.split(',', 1)[1])
+    keys = set()
+    for v in variants:
+        v = re.sub(r'\([^)]*\)', '', v)
+        v = v.replace('hauptbahnhof', 'hbf').replace('straße', 'str').replace('strasse', 'str').replace('bahnhof', 'bf')
+        v = re.sub(r'[^a-z0-9äöüß]', '', v)
+        if v:
+            keys.add(v)
+            if v.startswith('magdeburg') and len(v) > 9:
+                keys.add(v[9:])
+    return keys
+
+
+def _via_name_match(a_keys, b_keys):
+    for a in a_keys:
+        for b in b_keys:
+            if a == b:
+                return True
+            short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+            if len(short) >= 3 and long_.startswith(short) and not long_[len(short)].isdigit():
+                return True
+            if len(short) >= 7 and short in long_:
+                return True
+    return False
+
+
+def _via_id_match(via_ids, sid):
+    sid = str(sid or '')
+    if not sid:
+        return False
+    for v in via_ids:
+        v = str(v or '')
+        if v and (sid == v or sid.startswith(v + ':') or v.startswith(sid + ':')):
+            return True
+    return False
+
+
+def _conn_places(c):
+    """Every place of a connection in travel order: (point dict | stop dict, name, id, kind, leg index)."""
+    out = []
+    for li, lg in enumerate(c.get('legs') or []):
+        if lg.get('kind') not in ('transit', 'walk'):
+            continue
+        out.append((lg['from'], lg.get('fromFull') or lg['from'].get('name'), lg.get('fromId'), 'dep', li))
+        for st in (lg.get('stops') or []) if lg['kind'] == 'transit' else []:
+            out.append((st, st.get('full') or st.get('name'), st.get('sid'), 'pass', li))
+        out.append((lg['to'], lg.get('toFull') or lg['to'].get('name'), lg.get('toId'), 'arr', li))
+    return out
+
+
+def _apply_vias(conns, vias):
+    """Keep only connections passing all vias in order (with the wanted stay) and mark the via places."""
+    if not vias:
+        return conns
+    keys = [_via_keys(v['name']) for v in vias]
+    ok = []
+    for c in conns:
+        places = _conn_places(c)
+        pos, found = 0, []
+        for vi, v in enumerate(vias):
+            hit = None
+            for k in range(pos, len(places)):
+                obj, name, sid, kind, li = places[k]
+                if not (_via_id_match(v.get('ids') or [], sid) or _via_name_match(keys[vi], _via_keys(name))):
+                    continue
+                # arrival there + departure onwards (next 'dep' place right after, same stop or a short walk)
+                arr_pt = obj if kind in ('arr', 'pass') else None
+                dep_pt, dep_k = (obj, k) if kind in ('dep', 'pass') else (None, k)
+                if kind == 'arr':
+                    for k2 in range(k + 1, min(k + 4, len(places))):
+                        if places[k2][3] == 'dep':
+                            dep_pt, dep_k = places[k2][0], k2
+                            break
+                if kind == 'dep' and k > 0 and places[k - 1][3] == 'arr':
+                    arr_pt = places[k - 1][0]
+                a_iso = arr_pt and (arr_pt.get('iso') or arr_pt.get('plannedIso'))
+                d_iso = dep_pt and (dep_pt.get('iso') or dep_pt.get('plannedIso'))
+                stay = None
+                if kind != 'pass' and a_iso and d_iso:
+                    a_dt, d_dt = _parse_iso(a_iso), _parse_iso(d_iso)
+                    stay = dbweb.minutes_between(a_dt, d_dt) if a_dt and d_dt else None
+                elif kind == 'pass':
+                    stay = 0
+                if v['stay'] and (stay is None or stay < v['stay'] - 1):
+                    continue                         # passes, but not with the wanted time there
+                hit = {'k': max(k, dep_k), 'obj': obj, 'name': _short_stop(name), 'kind': kind, 'stay': stay,
+                       'arr': (arr_pt or {}).get('rt') or (arr_pt or {}).get('planned') if arr_pt else None,
+                       'dep': (dep_pt or {}).get('rt') or (dep_pt or {}).get('planned') if dep_pt else None,
+                       'leg': li}
+                break
+            if not hit:
+                break
+            found.append(hit)
+            pos = hit['k'] + 1
+        if len(found) != len(vias):
+            continue
+        for n, h in enumerate(found, 1):
+            h['obj']['via'] = n
+        c['via'] = [{'n': n, 'name': vias[n - 1]['name'], 'at': h['name'], 'through': h['kind'] == 'pass', 'stayMin': h['stay'],
+                     'arr': h['arr'], 'dep': h['dep'], 'leg': h['leg']} for n, h in enumerate(found, 1)]
+        ok.append(c)
+    return ok
+
+
 def _db_connection(v):
     sections = v.get('verbindungsAbschnitte') or []
     legs = []
@@ -4895,7 +5041,7 @@ def _db_connection(v):
             stops.append({'name': _short_stop(h.get('name')), 'planned': _hm(d_p or a_p),
                           'rt': _hm(d_r or a_r) if (d_r or a_r) else None,
                           'delay': dbweb.delay_of(d_p or a_p, d_r or a_r),
-                          'cancelled': bool(h.get('cancelled'))})
+                          'cancelled': bool(h.get('cancelled')), 'sid': _db_eva(h), 'full': h.get('name')})
         legs.append({
             'kind': 'transit', 'src': 'db',
             'journeyId': DB_PREFIX + s['journeyId'] if s.get('journeyId') else None,
@@ -4906,7 +5052,8 @@ def _db_connection(v):
                            s.get('originCancelled')),
             'to': _point(arr_p, arr_r, _short_stop(s.get('ankunftsOrt')), last.get('gleis'), last.get('ezGleis'),
                          s.get('destinationCancelled')),
-            'stops': stops,
+            'stops': stops, 'fromId': _db_eva(first) or s.get('abfahrtsOrtExtId'), 'toId': _db_eva(last) or s.get('ankunftsOrtExtId'),
+            'fromFull': s.get('abfahrtsOrt'), 'toFull': s.get('ankunftsOrt'),
             'md': _md_leg([s.get('abfahrtsOrt'), s.get('ankunftsOrt')] + [h.get('name') for h in halte[1:-1]], st['mvb']),
             'durationMin': max(0, dbweb.minutes_between(dep_r or dep_p, arr_r or arr_p) or 0),
             'notes': notes, 'attrs': dbweb.attributes_of(vm),
@@ -5202,7 +5349,10 @@ def journey_match():
 # ---------------------------------------------------------------------------
 # NASA (pyhafas) fallback for connections
 # ---------------------------------------------------------------------------
-def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
+_VIA_STAY_TL = threading.local()
+
+
+def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change, vias=None):
     if not nasa_client:
         raise RuntimeError('NASA nicht verfügbar')
     allowed = {k: (k in modes) for k in ('tram', 'bus', 'regional', 'express', 'sbahn')} if modes else \
@@ -5213,6 +5363,9 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
         kwargs['max_changes'] = max_changes
     if min_change:
         kwargs['min_change_time'] = min_change
+    if vias:
+        kwargs['via'] = [v['nasa'] for v in vias]
+    _VIA_STAY_TL.stays = [v['stay'] for v in vias] if vias else None
     try:
         journeys = nasa_client.journeys(**kwargs) or []
     except Exception as ex:
@@ -5240,7 +5393,9 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
             if mode == 'WALKING' or not leg.name:
                 legs.append({'kind': 'walk', 'from': _point(dep_p, dep_r, o_name), 'to': _point(arr_p, arr_r, d_name),
                              'durationMin': max(0, dbweb.minutes_between(dep_p, arr_p) or 0),
-                             'distance': getattr(leg, 'distance', None)})
+                             'distance': getattr(leg, 'distance', None),
+                             'fromId': str(getattr(leg.origin, 'id', '') or ''), 'toId': str(getattr(leg.destination, 'id', '') or ''),
+                             'fromFull': leg.origin.name, 'toFull': leg.destination.name})
                 continue
             line_name = clean_db_line_name(leg.name)
             ltype = classify_line_type(line_name, mode)
@@ -5260,7 +5415,8 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
                 sp_l = sp.astimezone(local_tz).replace(tzinfo=None) if sp else None
                 sr = sp_l + sd if (sp_l and sd is not None) else None
                 stops.append({'name': _short_stop(so.stop.name), 'planned': _hm(sp_l), 'rt': _hm(sr) if sr else None,
-                              'delay': dbweb.delay_of(sp_l, sr), 'cancelled': bool(getattr(so, 'cancelled', False))})
+                              'delay': dbweb.delay_of(sp_l, sr), 'cancelled': bool(getattr(so, 'cancelled', False)),
+                              'sid': str(getattr(so.stop, 'id', '') or ''), 'full': so.stop.name})
             legs.append({
                 'kind': 'transit', 'src': 'nasa', 'journeyId': getattr(leg, 'id', None),
                 'line': (('Str ' if ltype == 'tram' else 'Bus ') + label) if ltype in ('tram', 'bus', 'sev') else line_name,
@@ -5271,6 +5427,8 @@ def _nasa_connections(origin_id, dest_id, when, modes, max_changes, min_change):
                 'from': _point(dep_p, dep_r, o_name, getattr(leg, 'departurePlatform', None)),
                 'to': _point(arr_p, arr_r, d_name, getattr(leg, 'arrivalPlatform', None)),
                 'stops': stops, 'durationMin': max(0, dbweb.minutes_between(dep_r or dep_p, arr_r or arr_p) or 0),
+                'fromId': str(getattr(leg.origin, 'id', '') or ''), 'toId': str(getattr(leg.destination, 'id', '') or ''),
+                'fromFull': leg.origin.name, 'toFull': leg.destination.name,
                 'md': _md_leg([leg.origin.name, leg.destination.name] + [getattr(so.stop, 'name', None) for so in (getattr(leg, 'stopovers', None) or [])[1:-1]], mvb),
                 'notes': [], 'attrs': [], 'cancelled': bool(getattr(leg, 'cancelled', False)),
                 **_leg_train_fields(ltype, line_name, getattr(leg, 'train_cat', None), getattr(leg, 'train_num', None),
@@ -5401,6 +5559,7 @@ def api_routes():
         min_change = 0
     d_ticket, bike = a.get('dticket') == '1', a.get('bike') == '1'
     page = a.get('page') or ''
+    vias = _parse_vias(a)
     errors = []
     db_blocked = False
 
@@ -5412,16 +5571,25 @@ def api_routes():
             (f_lid, f_name), (t_lid, t_name) = fut_from.result(timeout=10), fut_to.result(timeout=10)
             if not f_lid or not t_lid:
                 raise dbweb.DbWebError('Haltestelle bei bahn.de nicht gefunden')
+            db_vias = []
+            for v in vias:
+                v_lid, _n = _v2_pool.submit(_db_lid_for, v['id'], v['name']).result(timeout=10)
+                if not v_lid:
+                    raise dbweb.DbWebError(f"Zwischenhalt {v['name']} bei bahn.de nicht gefunden")
+                m = re.search(r'@L=(\d+)@', v_lid)
+                db_vias.append(dict(v, lid=v_lid, ids=[m.group(1)] if m else []))
             raw = dbweb.journeys_raw(f_lid, t_lid, when, arrive=arrive, products=dbweb.products_for(modes),
                                      max_changes=None if max_changes < 0 else max_changes,
                                      min_change=min_change or None, d_ticket=d_ticket, bike=bike,
-                                     paging=page[3:] if page.startswith('db:') else None)
+                                     paging=page[3:] if page.startswith('db:') else None,
+                                     via=[{'lid': v['lid'], 'stay': v['stay']} for v in db_vias])
             conns = []
             for v in raw.get('verbindungen') or []:
                 try:
                     conns.append(_db_connection(v))
                 except Exception as ex:
                     print(f"[WARN] route parse: {ex}")
+            conns = _apply_vias(conns, db_vias)
             ref = raw.get('verbindungReference') or {}
             if conns or page:
                 return jsonify({
@@ -5440,7 +5608,7 @@ def api_routes():
 
     # ---- 2) bahn.de not usable: Transitous (bundesweit) and NASA (Mitteldeutschland) ----
     ctx = dict(from_id=from_id, from_name=from_name, to_id=to_id, to_name=to_name, when=when, arrive=arrive,
-               modes=modes, max_changes=max_changes, min_change=min_change, page=page)
+               modes=modes, max_changes=max_changes, min_change=min_change, page=page, vias=vias)
     if page.startswith('tr:'):
         order = [_routes_transitous]
     elif page.startswith('nasa:'):
@@ -5462,6 +5630,11 @@ def api_routes():
         except Exception as ex:
             print(f"[WARN] {fn.__name__}: {ex}")
             errors.append(str(ex))
+    if vias and not any('Zeitüberschreitung' in e or 'nicht gefunden' in e or 'nicht verfügbar' in e for e in errors):
+        # every source answered, but no connection passes the via stops (with the wanted stay)
+        return jsonify({'source': None, 'connections': [], 'earlier': None, 'later': None,
+                        'from': {'name': from_name}, 'to': {'name': to_name}, 'notice': None,
+                        'viaNone': [v['name'] for v in vias]})
     return jsonify({'error': 'Verbindungssuche gerade nicht möglich. Bitte gleich nochmal versuchen.',
                     'details': errors[:3]}), 502
 
@@ -5480,9 +5653,15 @@ def _routes_nasa(c):
     elif arrive:
         # NASA only searches by departure: start earlier and keep the ones that arrive in time
         search = when - datetime.timedelta(minutes=90)
+    nasa_vias = []
+    for v in c.get('vias') or []:
+        vid = _nasa_id_for(v['id'], v['name'])
+        if not vid:
+            raise RuntimeError(f"Zwischenhalt {v['name']} im NASA-Netz nicht gefunden")
+        nasa_vias.append(dict(v, nasa=vid, ids=[vid]))
     fut = _v2_pool.submit(_nasa_connections, o_id, d_id, local_tz.localize(search), c['modes'],
-                          c['max_changes'], c['min_change'])
-    conns = fut.result(timeout=18)
+                          c['max_changes'], c['min_change'], nasa_vias)
+    conns = _apply_vias(fut.result(timeout=18), nasa_vias)
     if arrive and not page:
         ok = [x for x in conns if x.get('arr') and _parse_iso(x['arr']['iso']) and _parse_iso(x['arr']['iso']) <= when]
         conns = ok[-5:] if ok else conns[:3]
@@ -5599,7 +5778,9 @@ def _tr_connection(it):
         if mode == 'WALK' or mode in ('BIKE', 'CAR', 'RENTAL', 'FLEX'):
             f, t = _tr_point(lg.get('from'), 'dep', rt), _tr_point(lg.get('to'), 'arr', rt)
             legs.append({'kind': 'walk', 'from': f, 'to': t, 'durationMin': round((lg.get('duration') or 0) / 60),
-                         'distance': round(lg['distance']) if lg.get('distance') else None})
+                         'distance': round(lg['distance']) if lg.get('distance') else None,
+                         'fromId': (lg.get('from') or {}).get('stopId') or '', 'toId': (lg.get('to') or {}).get('stopId') or '',
+                         'fromFull': (lg.get('from') or {}).get('name'), 'toFull': (lg.get('to') or {}).get('name')})
             continue
         st = _tr_style(lg, (lg.get('from') or {}).get('name'), (lg.get('to') or {}).get('name'))
         stops = []
@@ -5607,7 +5788,8 @@ def _tr_connection(it):
             p = transitous.parse(s2.get('scheduledDeparture') or s2.get('scheduledArrival') or s2.get('departure'))
             r = transitous.parse(s2.get('departure') or s2.get('arrival')) if rt else None
             stops.append({'name': _short_stop(s2.get('name')), 'planned': _hm(p), 'rt': _hm(r) if r else None,
-                          'delay': dbweb.delay_of(p, r), 'cancelled': bool(s2.get('cancelled'))})
+                          'delay': dbweb.delay_of(p, r), 'cancelled': bool(s2.get('cancelled')),
+                          'sid': s2.get('stopId') or '', 'full': s2.get('name')})
         attrs = []
         if lg.get('bikesAllowed'):
             attrs.append('Fahrradmitnahme möglich')
@@ -5621,6 +5803,8 @@ def _tr_connection(it):
             'direction': _short_stop(lg.get('headsign') or (lg.get('tripTo') or {}).get('name') or (lg.get('to') or {}).get('name')),
             'from': _tr_point(lg.get('from'), 'dep', rt), 'to': _tr_point(lg.get('to'), 'arr', rt),
             'stops': stops, 'durationMin': round((lg.get('duration') or 0) / 60),
+            'fromId': (lg.get('from') or {}).get('stopId') or '', 'toId': (lg.get('to') or {}).get('stopId') or '',
+            'fromFull': (lg.get('from') or {}).get('name'), 'toFull': (lg.get('to') or {}).get('name'),
             'md': _md_leg([(lg.get('from') or {}).get('name'), (lg.get('to') or {}).get('name')]
                           + [s2.get('name') for s2 in (lg.get('intermediateStops') or [])], st['mvb']),
             'notes': [], 'attrs': attrs, 'cancelled': bool(lg.get('cancelled')),
@@ -5637,15 +5821,23 @@ def _routes_transitous(c):
     t_place, t_name = _tr_place_for(c['to_id'], c['to_name'])
     if not f_place or not t_place:
         raise RuntimeError('Haltestelle bei Transitous nicht gefunden')
+    tr_vias = []
+    for v in c.get('vias') or []:
+        place, _n = _tr_place_for(v['id'], v['name'])
+        if not place or re.match(r'^-?\d+(\.\d+)?,-?\d+(\.\d+)?$', place):
+            raise RuntimeError(f"Zwischenhalt {v['name']} bei Transitous nicht gefunden")   # MOTIS only takes stop ids
+        tr_vias.append(dict(v, tr=place, ids=[place]))
     data = transitous.plan(f_place, t_place, c['when'], arrive=c['arrive'], modes=transitous.modes_for(c['modes']),
                            max_transfers=None if c['max_changes'] < 0 else c['max_changes'],
-                           min_transfer=c['min_change'] or None, cursor=cursor)
+                           min_transfer=c['min_change'] or None, cursor=cursor,
+                           via=[v['tr'] for v in tr_vias], via_stay=[v['stay'] for v in tr_vias])
     conns = []
     for it in data.get('itineraries') or []:
         try:
             conns.append(_tr_connection(it))
         except Exception as ex:
             print(f"[WARN] transitous parse: {ex}")
+    conns = _apply_vias(conns, tr_vias)
     conns.sort(key=lambda x: (x['dep'] or {}).get('plannedIso') or '')
     return {
         'source': 'tr', 'connections': conns,

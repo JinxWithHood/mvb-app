@@ -167,7 +167,8 @@ def stoptimes(sid, when, duration_min=60, modes=None, max_pages=3):
     return out
 
 
-def plan(from_place, to_place, when, arrive=False, modes=None, max_transfers=None, min_transfer=None, cursor=None):
+def plan(from_place, to_place, when, arrive=False, modes=None, max_transfers=None, min_transfer=None, cursor=None,
+         via=None, via_stay=None):
     params = {'fromPlace': from_place, 'toPlace': to_place, 'numItineraries': 6,
               'time': iso_utc(when), 'arriveBy': 'true' if arrive else 'false'}
     if modes:
@@ -178,6 +179,9 @@ def plan(from_place, to_place, when, arrive=False, modes=None, max_transfers=Non
         params['additionalTransferTime'] = int(min_transfer)
     if cursor:
         params['pageCursor'] = cursor
+    if via:
+        params['via'] = ','.join(via[:2])                       # MOTIS: up to two via stops (stop ids only)
+        params['viaMinimumStay'] = ','.join(str(int(x or 0)) for x in (via_stay or [0] * len(via))[:len(via[:2])])
     return _get('/plan', params, ttl=20, timeout=20)
 
 

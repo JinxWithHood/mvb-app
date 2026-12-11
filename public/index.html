@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=17.9">
+  <link rel="stylesheet" href="styles.css?v=18.0">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -53,6 +53,9 @@
     <symbol id="i-locate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></symbol>
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-via" viewBox="0 0 24 24"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></symbol>
     <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m8.2 10.8 7.6-4.5M8.2 13.2l7.6 4.5"/></symbol>
@@ -248,6 +251,16 @@
                     <button class="clear-btn" id="clearDest" aria-label="Ziel entfernen" hidden><svg class="ico" aria-hidden="true"><use href="#i-x"/></svg></button>
                   </div>
                   <ul id="destSuggestions" class="suggestions-list" role="listbox" aria-label="Ziel-Vorschläge" hidden></ul>
+                </div>
+
+                <!-- Zwischenhalte ("über"): bis zu zwei, die Verbindung muss sie garantiert anfahren -->
+                <div class="via-block only-routes" id="viaBlock">
+                  <div class="via-list" id="viaList"></div>
+                  <button type="button" class="via-add" id="viaAddBtn" aria-controls="viaList">
+                    <span class="via-add-ico" aria-hidden="true"><svg class="ico"><use href="#i-plus"/></svg></span>
+                    <span class="via-add-text">Zwischenhalt hinzufügen</span>
+                    <span class="via-add-hint" id="viaAddHint">bis zu 2</span>
+                  </button>
                 </div>
               </div>
 
@@ -1094,7 +1107,7 @@
   <script src="offline.js?v=1.0"></script>
   <script src="app.js?v=12.3"></script>
   <script src="formation.js?v=2.0"></script>
-  <script src="routes.js?v=1.8"></script>
+  <script src="routes.js?v=1.9"></script>
   <script src="secret.js?v=3.3"></script>
   <script src="fcm.js?v=1.5"></script>
   <script src="pin.js?v=1.2"></script>
