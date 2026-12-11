@@ -3712,7 +3712,8 @@ try:
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.kdf.hkdf import HKDF
     from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
+    from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature  # noqa: F401
+    import webpush as _webpush
     PUSH_AVAILABLE = True
 except Exception as _push_ex:  # pragma: no cover
     print(f"[WARN] Push deaktiviert (cryptography fehlt): {_push_ex}")
@@ -3774,12 +3775,11 @@ _push = {'subs': None, 'state': None, 'vapid': None, 'watcher': False, 'last_tic
 
 
 def _b64u(data):
-    return base64.urlsafe_b64encode(data).rstrip(b'=').decode('ascii')
+    return _webpush.b64u(data)
 
 
 def _b64u_dec(text):
-    text = str(text).strip()
-    return base64.urlsafe_b64decode(text + '=' * (-len(text) % 4))
+    return _webpush.b64u_dec(text)
 
 
 def _vapid():
@@ -3807,29 +3807,12 @@ def _vapid():
 
 def _vapid_auth_header(endpoint):
     v = _vapid()
-    u = urlparse(endpoint)
-    header = _b64u(json.dumps({'typ': 'JWT', 'alg': 'ES256'}, separators=(',', ':')).encode())
-    claims = _b64u(json.dumps({'aud': f'{u.scheme}://{u.netloc}', 'exp': int(time.time()) + 12 * 3600,
-                               'sub': VAPID_SUBJECT}, separators=(',', ':')).encode())
-    signing_input = f'{header}.{claims}'.encode()
-    r, s = decode_dss_signature(v['key'].sign(signing_input, ec.ECDSA(hashes.SHA256())))
-    jwt = signing_input.decode() + '.' + _b64u(r.to_bytes(32, 'big') + s.to_bytes(32, 'big'))
-    return f"vapid t={jwt}, k={v['public']}"
+    return _webpush.vapid_header(v['key'], v['public'], endpoint, VAPID_SUBJECT)
 
 
 def _push_encrypt(payload, p256dh, auth):
-    """RFC 8291 aes128gcm encryption of a push message."""
-    ua_pub = _b64u_dec(p256dh)
-    auth_secret = _b64u_dec(auth)
-    as_key = ec.generate_private_key(ec.SECP256R1())
-    as_pub = as_key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    shared = as_key.exchange(ec.ECDH(), ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), ua_pub))
-    ikm = HKDF(hashes.SHA256(), 32, auth_secret, b'WebPush: info\x00' + ua_pub + as_pub).derive(shared)
-    salt = os.urandom(16)
-    cek = HKDF(hashes.SHA256(), 16, salt, b'Content-Encoding: aes128gcm\x00').derive(ikm)
-    nonce = HKDF(hashes.SHA256(), 12, salt, b'Content-Encoding: nonce\x00').derive(ikm)
-    body = AESGCM(cek).encrypt(nonce, payload + b'\x02', None)
-    return salt + (4096).to_bytes(4, 'big') + bytes([len(as_pub)]) + as_pub + body
+    """RFC 8291 aes128gcm encryption of a push message (see webpush.py)."""
+    return _webpush.encrypt(payload, p256dh, auth)
 
 
 # Per-device skin: only devices that have it switched on get the skinned notifications.
