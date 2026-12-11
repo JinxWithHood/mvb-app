@@ -40,7 +40,7 @@
     const app = () => document.getElementById('app') || document.body;
 
     // the app's own Flexity picture (side view) – it drives right → left
-    const TRAM_IMG = '<img src="assets/tram_mvb.png" alt="" decoding="async">';
+    const TRAM_IMG = '<img src="assets/tram_mvb.webp" alt="" decoding="async">';
 
     function activate() {
         try { localStorage.setItem('fif_unlocked', 'true'); } catch (e) { /* ignore */ }

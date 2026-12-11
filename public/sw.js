@@ -2,7 +2,7 @@
 // - network-first for the app shell (updates arrive immediately)
 // - cache-first for images/fonts, never caches live API data
 // - Web Push: shows notifications from the server, opens the right tab on tap
-const CACHE_NAME = 'mvb-magdeburg-cache-v9-96';
+const CACHE_NAME = 'mvb-magdeburg-cache-v9-97';
 const CORE_URLS = [
   '/',
   '/index.html',
@@ -28,8 +28,8 @@ const CORE_URLS = [
   '/assets/icon.svg',
   '/assets/icon-192.png',
   '/assets/badge-72.png',
-  '/assets/tram_mvb.png',
-  '/assets/background_magdeburg.png'
+  '/assets/tram_mvb.webp',
+  '/assets/background_magdeburg.webp'
 ];
 
 self.addEventListener('install', event => {

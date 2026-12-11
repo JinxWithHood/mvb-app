@@ -2817,11 +2817,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (isMvbTram) {
             marker.className = 'vehicle-floating-marker tram-mvb-marker';
-            marker.innerHTML = '<img src="assets/tram_mvb.png" alt="MVB Straßenbahn" class="vehicle-marker-img">';
+            marker.innerHTML = '<img src="assets/tram_mvb.webp" alt="MVB Straßenbahn" class="vehicle-marker-img">';
             marker.style.fontSize = '';
         } else if (isMvbBus) {
             marker.className = 'vehicle-floating-marker bus-mvb-marker';
-            marker.innerHTML = '<img src="assets/bus_mvb.png" alt="MVB Bus" class="vehicle-marker-img">';
+            marker.innerHTML = '<img src="assets/bus_mvb.webp" alt="MVB Bus" class="vehicle-marker-img">';
             marker.style.fontSize = '';
         } else if (isHsb) {
             marker.className = 'vehicle-floating-marker hsb-marker';

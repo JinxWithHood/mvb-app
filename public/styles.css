@@ -60,7 +60,7 @@
 /* Light Theme (MVB Corporate Design) */
 #app.theme-light {
   --bg-base: #eef2ef;
-  --app-bg: linear-gradient(180deg, rgba(238, 243, 240, 0.80) 0%, rgba(238, 243, 240, 0.93) 340px, rgba(238, 243, 240, 0.97) 100%), url('assets/background_magdeburg.png') center top / cover no-repeat;
+  --app-bg: linear-gradient(180deg, rgba(238, 243, 240, 0.80) 0%, rgba(238, 243, 240, 0.93) 340px, rgba(238, 243, 240, 0.97) 100%), url('assets/background_magdeburg.webp') center top / cover no-repeat;
   --bg-primary: #f6f8f7;
   --card-bg: rgba(255, 255, 255, 0.88);
   --card-bg-hover: rgba(255, 255, 255, 0.98);
@@ -89,7 +89,7 @@
 /* Dark Theme */
 #app.theme-dark {
   --bg-base: #070b09;
-  --app-bg: linear-gradient(180deg, rgba(6, 10, 8, 0.80) 0%, rgba(6, 10, 8, 0.92) 340px, rgba(6, 10, 8, 0.97) 100%), url('assets/background_magdeburg.png') center top / cover no-repeat;
+  --app-bg: linear-gradient(180deg, rgba(6, 10, 8, 0.80) 0%, rgba(6, 10, 8, 0.92) 340px, rgba(6, 10, 8, 0.97) 100%), url('assets/background_magdeburg.webp') center top / cover no-repeat;
   --bg-primary: #0d1310;
   --card-bg: rgba(20, 27, 23, 0.82);
   --card-bg-hover: rgba(26, 35, 30, 0.92);
@@ -3757,7 +3757,7 @@ button.hero-chip:hover {
   bottom: 14px;
   width: 120px;
   height: 26px;
-  background: url('assets/tram_mvb.png') center / contain no-repeat;
+  background: url('assets/tram_mvb.webp') center / contain no-repeat;
   opacity: 0.9;
   filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.3));
 }
