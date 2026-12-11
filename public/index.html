@@ -17,8 +17,8 @@
   <link rel="manifest" href="manifest.json">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=18.4">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&family=Doto:wght@700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css?v=18.8">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -54,6 +54,8 @@
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-board" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="12" rx="2"/><path d="M7 9h2M7 13h2M11 9h6M11 13h4M9 21l1.5-4M15 21l-1.5-4"/></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/></symbol>
     <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.2L5.5 21V4.5a1 1 0 0 1 1-1Z"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
     <symbol id="i-via" viewBox="0 0 24 24"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/></symbol>
@@ -394,7 +396,13 @@
                       <p class="board-meta" id="boardMeta">Abfahrten werden geladen…</p>
                     </div>
                   </div>
-                  <button class="icon-btn" id="boardRefreshBtn" aria-label="Abfahrten aktualisieren" title="Aktualisieren"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                  <div class="board-head-tools">
+                    <div class="dfi-toggle" role="group" aria-label="Darstellung der Abfahrten">
+                      <button type="button" data-dview="dfi" aria-pressed="true"><svg class="ico" aria-hidden="true"><use href="#i-board"/></svg>Tafel</button>
+                      <button type="button" data-dview="list" aria-pressed="false"><svg class="ico" aria-hidden="true"><use href="#i-list"/></svg>Liste</button>
+                    </div>
+                    <button class="icon-btn" id="boardRefreshBtn" aria-label="Abfahrten aktualisieren" title="Aktualisieren"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                  </div>
                 </div>
 
                 <div class="filter-pills" role="group" aria-label="Verkehrsmittel-Filter">
@@ -1108,12 +1116,13 @@
   <script src="maintenance.js?v=1.0"></script>
   <script src="pwa.js?v=8.0"></script>
   <script src="jinx-fx.js?v=8.1"></script>
-  <script src="live-map.js?v=11.3"></script>
+  <script src="live-map.js?v=11.4"></script>
   <script src="season.js?v=1.0"></script>
   <script src="push.js?v=8.5"></script>
   <script src="settings.js?v=1.3"></script>
   <script src="offline.js?v=1.0"></script>
-  <script src="app.js?v=12.4"></script>
+  <script src="dfi.js?v=1.2"></script>
+  <script src="app.js?v=12.6"></script>
   <script src="formation.js?v=2.0"></script>
   <script src="routes.js?v=2.2"></script>
   <script src="secret.js?v=3.4"></script>

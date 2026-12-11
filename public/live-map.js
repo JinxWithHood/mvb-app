@@ -168,6 +168,9 @@
         if (el) el.textContent = text;
         const ld = $('mapLoading');
         if (ld) ld.hidden = !loading;
+        clearTimeout(setStatus.guard);
+        // safety net: a loading veil never stays longer than 12 s (it used to stay when a request hung)
+        if (loading) setStatus.guard = setTimeout(() => { const l = $('mapLoading'); if (l) l.hidden = true; }, 12000);
     }
 
     function refreshStatus() {
@@ -1293,9 +1296,23 @@
         }
     }
 
+    /* Leaflet must know the real size of its box – otherwise clicks land beside markers/controls
+       (happened after tab changes, rotating the phone or the stats drawer) */
+    function watchSize() {
+        const box = map && map.getContainer();
+        if (!box || !('ResizeObserver' in window)) return;
+        let t = null;
+        new ResizeObserver(() => {
+            clearTimeout(t);
+            t = setTimeout(() => { if (map && box.offsetWidth && box.offsetHeight) map.invalidateSize({ pan: false }); }, 80);
+        }).observe(box);
+    }
+
     async function poll() {
+        const ctl = 'AbortController' in window ? new AbortController() : null;
+        const killer = ctl ? setTimeout(() => ctl.abort(), 15000) : null;      // a hanging request must not block anything
         try {
-            const res = await fetch(`${opts.apiBase}/radar`);
+            const res = await fetch(`${opts.apiBase}/radar`, ctl ? { signal: ctl.signal } : undefined);
             const data = await res.json();
             if (!res.ok || !Array.isArray(data.vehicles)) throw new Error(data.error || `HTTP ${res.status}`);
             ingestVehicles(data.vehicles);
@@ -1309,6 +1326,8 @@
             console.warn('Radar-Fehler:', e);
             setStatus('Live-Positionen gerade nicht erreichbar – neuer Versuch…', false);
             if ($('mapStatusBtn')) $('mapStatusBtn').classList.add('err');
+        } finally {
+            if (killer) clearTimeout(killer);
         }
     }
 
@@ -2158,6 +2177,10 @@
         if (!map) {
             createMap();
             wireControls();
+            watchSize();
+        } else {
+            // map already there: don't cover it with the loading veil again
+            setStatus(lastRadarText || 'Live-Positionen werden geladen…', false);
         }
         setTimeout(() => map.invalidateSize(), 60);
         autoMe();

@@ -47,6 +47,8 @@ async function openApp(browser, port, opts = {}) {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   const state = { down: false };
+  // the classic list is checked below; the LED board ("Tafel") has its own checks
+  await page.addInitScript((v) => { try { localStorage.setItem('dep_view', v); } catch (e) { /* */ } }, opts.view || 'list');
   await ctx.route('**/api/**', (r) => {
     const u = r.request().url();
     if (state.down && !u.includes('/api/formation')) return r.abort('internetdisconnected');
@@ -62,7 +64,7 @@ async function openApp(browser, port, opts = {}) {
   await page.goto(`http://127.0.0.1:${port}/?api=http://127.0.0.1:${port}/api`);
   await page.waitForFunction(() => window.MVBApp && !document.getElementById('app-loading-screen'), null, { timeout: 30000 });
   await page.evaluate(() => { MVBApp.switchTab('departures'); MVBApp.setPlanView('board'); });
-  await page.waitForSelector('#departuresList .departure-card', { timeout: 15000 });
+  await page.waitForSelector(opts.view === 'dfi' ? '#departuresList .dfi-row' : '#departuresList .departure-card', { timeout: 15000 });
   return { ctx, page, errors, state };
 }
 
@@ -118,6 +120,28 @@ async function openCard(page, i) {
       check(await page.evaluate(() => !document.querySelector('#departuresList .offline-note')), `${tag} online again: banner gone`);
       check(errors.length === 0, `${tag} no JavaScript errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
       await ctx.close();
+
+      // ---- 1b. LED board ("Tafel"): same departures, same functions
+      {
+        const { ctx, page, errors, state } = await openApp(browser, 5099, { desktop, view: 'dfi' });
+        check((await page.$$('#departuresList .dfi-row')).length === 2, `${tag} board: every departure is a row`);
+        check(await page.evaluate(() => !!document.querySelector('.dfi-clock') && /min|sofort|:/.test(document.querySelector('.dfi-min').textContent)), `${tag} board: clock and minutes`);
+        await page.evaluate(() => document.querySelectorAll('#departuresList .dfi-row')[[...document.querySelectorAll('#departuresList .dfi-row')].findIndex(r => /RE|IC|S\d/.test(r.textContent)) >= 0 ? [...document.querySelectorAll('#departuresList .dfi-row')].findIndex(r => /RE|IC|S\d/.test(r.textContent)) : 0].click());
+        await page.waitForTimeout(1800);
+        check(await visible(page, '.fm-tabs') === 1, `${tag} board: train row opens the trip with Gleisbelegung`);
+        await page.evaluate(() => { const b = document.querySelector('.modal-close, #closeJourneyModal'); if (b && b.offsetParent) b.click(); });
+        state.down = true;
+        await page.evaluate(() => MVBApp.fetchDepartures());
+        await page.waitForTimeout(1200);
+        check(await page.evaluate(() => document.querySelectorAll('#departuresList .dfi-row').length >= 1 && /Stand/.test(document.querySelector('#departuresList .offline-note')?.textContent || '')), `${tag} board offline: saved rows with banner`);
+        state.down = false;
+        await page.evaluate(() => document.querySelector('.dfi-toggle [data-dview="list"]').click());
+        await page.waitForTimeout(500);
+        check((await page.$$('#departuresList .departure-card')).length >= 1, `${tag} board -> list switch keeps the cards`);
+        await page.evaluate(() => localStorage.setItem('dep_view', 'list'));
+        check(errors.length === 0, `${tag} board: no JavaScript errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
+        await ctx.close();
+      }
     }
 
     // ---- 2. no Wagenreihung source: no tabs, no strips

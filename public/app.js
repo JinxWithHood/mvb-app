@@ -1416,6 +1416,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 
     function switchTab(targetTabId) {
+        switchTab.token = switchTab.token || 0;
         if (targetTabId === 'connections') {
             targetTabId = 'departures';
             setPlanView('routes');
@@ -1447,16 +1448,22 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const currentActivePanel = document.querySelector('.result-tab-content:not([hidden])');
         const targetPanel = document.getElementById(`panel-${targetTabId}`);
+        const token = ++switchTab.token;
 
-        if (currentActivePanel === targetPanel) return;
+        if (currentActivePanel === targetPanel && !switchTab.pending) return;
 
         if (currentActivePanel) {
             currentActivePanel.classList.add('fade-out');
             currentActivePanel.classList.remove('fade-in');
+            switchTab.pending = true;
             
             setTimeout(() => {
-                currentActivePanel.hidden = true;
-                currentActivePanel.classList.remove('fade-out');
+                if (token !== switchTab.token) return;          // a newer tab change won – it cleans up
+                switchTab.pending = false;
+                // fast tapping used to leave two panels visible (one lying over the map so nothing could be tapped)
+                document.querySelectorAll('.result-tab-content').forEach(p => {
+                    if (p !== targetPanel) { p.hidden = true; p.classList.remove('fade-out', 'fade-in'); }
+                });
                 
                 targetPanel.hidden = false;
                 targetPanel.classList.add('fade-in');
@@ -1466,6 +1473,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }, 120);
         } else {
+            switchTab.pending = false;
             targetPanel.hidden = false;
             targetPanel.classList.add('fade-in');
             if (targetTabId === 'news') {
@@ -1904,6 +1912,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    document.addEventListener('mvb:depview', () => { if (departuresCache) renderDepartures(departuresCache, true); });
+
     function renderDepartures(deps, silent = false) {
         if (silent) {
             departuresList.classList.add('no-animation');
@@ -1940,6 +1950,14 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         departuresList.innerHTML = '';
+        departuresList.classList.remove('is-dfi');
+        if (window.MVBDfi && window.MVBDfi.active() && filtered.length) {
+            // LED-Anzeigetafel wie an der Haltestelle (umschaltbar auf Liste)
+            departuresEmpty.hidden = true;
+            window.MVBDfi.render(departuresList, filtered, { station: currentStation, nowMode: isNowModeActive, onSelect: handleItemSelection });
+            if (departuresStaleAt && window.MVBOffline) window.MVBOffline.banner(departuresList, departuresStaleAt, 'Gespeicherte Abfahrten');
+            return;
+        }
         if (departuresStaleAt && window.MVBOffline) window.MVBOffline.banner(departuresList, departuresStaleAt, 'Gespeicherte Abfahrten');
 
         if (!filtered.length) {
