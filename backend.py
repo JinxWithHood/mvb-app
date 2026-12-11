@@ -5076,6 +5076,16 @@ def _db_connection(v):
     })
 
 
+_FULL_FARE_RX = re.compile(r'^\s*(ICE|ICD|IC|EC|ECE|RJX?|TGV|THA|ES|FR|NJ|EN|FLX|WB)\s*\d*\b', re.I)
+
+
+def _needs_full_fare(leg):
+    """Not covered by the Deutschlandticket: long-distance trains (also FlixTrain, Nightjet, WESTbahn …)."""
+    if leg.get('type') == 'express':
+        return True
+    return any(_FULL_FARE_RX.match(str(leg.get(k) or '')) for k in ('label', 'line')) and leg.get('type') not in ('tram', 'sbahn', 'ubahn')
+
+
 def _finish_connection(c):
     """Shared post-processing: drop ghost walks, build transfer items, summary fields."""
     legs = c['legs']
@@ -5131,7 +5141,7 @@ def _finish_connection(c):
     c['arr'] = dict(last['to']) if last else None
     c['transfers'] = max(0, len(transit) - 1)
     c['products'] = list(dict.fromkeys(l['type'] for l in transit))
-    c['dticket'] = not any(l['type'] == 'express' for l in transit)
+    c['dticket'] = not any(_needs_full_fare(l) for l in transit)
     c['risky'] = risky
     c['broken'] = broken
     c['cancelled'] = any(l.get('cancelled') for l in transit)
@@ -5593,6 +5603,9 @@ def api_routes():
     except ValueError:
         min_change = 0
     d_ticket, bike = a.get('dticket') == '1', a.get('bike') == '1'
+    if d_ticket:
+        # "nur Deutschlandticket": no IC/ICE/EC/FLX – every source gets the long-distance trains switched off
+        modes = [m for m in (modes or ['tram', 'bus', 'sbahn', 'ubahn', 'regional', 'ferry', 'express']) if m != 'express']
     page = a.get('page') or ''
     vias = _parse_vias(a)
     errors = []
@@ -5625,6 +5638,8 @@ def api_routes():
                 except Exception as ex:
                     print(f"[WARN] route parse: {ex}")
             conns = _apply_vias(conns, db_vias)
+            if d_ticket:
+                conns = [x for x in conns if x.get('dticket')]
             ref = raw.get('verbindungReference') or {}
             if conns or page:
                 return jsonify({
@@ -5655,6 +5670,8 @@ def api_routes():
     for fn in order:
         try:
             res = fn(ctx)
+            if res and d_ticket:
+                res['connections'] = [x for x in res.get('connections') or [] if x.get('dticket')]   # double safety
             if res and (res.get('connections') or page):
                 if not db_blocked and res.get('source') == 'nasa' and not page:
                     res['notice'] = 'Bundesweite Suche gerade nicht erreichbar – Ergebnisse aus dem NASA-Netz.'

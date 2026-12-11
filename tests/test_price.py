@@ -102,3 +102,33 @@ class HafasFareTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class DTicketTests(unittest.TestCase):
+    def test_full_fare_trains(self):
+        for line, typ in (('ICE 1234', 'express'), ('FLX 1802', 'bus'), ('NJ 40470', 'bus'), ('EN 50', 'bus'), ('IC 2445', 'regional')):
+            self.assertTrue(b._needs_full_fare({'line': line, 'label': line, 'type': typ}), line)
+        for line, typ in (('RE 1', 'regional'), ('S3', 'sbahn'), ('Str 9', 'tram'), ('Bus 73', 'bus'), ('D', 'tram')):
+            self.assertFalse(b._needs_full_fare({'line': line, 'label': line, 'type': typ}), line)
+
+    def test_endpoint_drops_ice_with_dticket(self):
+        from unittest import mock
+        import test_via
+        ice = test_via.conn(test_via.leg('ICE 1', 'Magdeburg Hbf', 'Leipzig Hbf', 0, 60, typ='express', mvb=False))
+        re_ = test_via.conn(test_via.leg('RE 30', 'Magdeburg Hbf', 'Leipzig Hbf', 5, 95, typ='regional', mvb=False))
+        seen = {}
+
+        def _routes_nasa(ctx):
+            seen['modes'] = ctx['modes']
+            return {'source': 'nasa', 'connections': [ice, re_], 'earlier': None, 'later': None, 'from': {}, 'to': {}}
+
+        def _routes_transitous(ctx):
+            return {'source': 'tr', 'connections': []}
+
+        with mock.patch.object(b, '_routes_nasa', new=_routes_nasa), mock.patch.object(b, '_routes_transitous', new=_routes_transitous), \
+             mock.patch.object(b, '_both_in_nasa_area', return_value=True), \
+             mock.patch.object(b.dbweb, 'journeys_raw', side_effect=b.dbweb.DbWebBlocked('blocked')), \
+             mock.patch.object(b, '_db_lid_for', return_value=('A=1@L=1@', 'X')):
+            j = b.app.test_client().get('/api/routes?from=1&fromName=A&to=2&toName=B&dticket=1').get_json()
+        self.assertEqual([c['legs'][0]['line'] for c in j['connections']], ['RE 30'])
+        self.assertNotIn('express', seen['modes'])

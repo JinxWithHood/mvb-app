@@ -8,6 +8,8 @@
     'use strict';
 
     const RECENT_KEY = 'mvb_recent_routes';
+    const SAVED_KEY = 'mvb_saved_conns';
+    const SAVED_MAX = 30;
     const REFRESH_MS = 60000;
     const TYPE_NAMES = {
         tram: 'Straßenbahn', bus: 'Bus', sev: 'Ersatzverkehr', sbahn: 'S-Bahn', ubahn: 'U-Bahn',
@@ -464,6 +466,7 @@
         const list = $('routesList'), loading = $('routesLoading'), empty = $('routesEmpty');
         if (!page && !silent) {
             expanded.clear();
+            if (opts.expandKey) expanded.add(opts.expandKey);
             list.innerHTML = '';
             empty.hidden = true;
             loading.hidden = false;
@@ -499,12 +502,23 @@
                     conns: incoming, earlier: data.earlier, later: data.later, params,
                     source: data.source, from: data.from, to: data.to, notice: data.notice || null,
                     viaNone: data.viaNone || null, via: activeVias().map(v => ({ name: v.station.name, stay: v.stay })),
+                    search: {
+                        from: { id: from.id, name: from.name, kind: from.kind },
+                        to: { id: destStation.id, name: destStation.name, kind: destStation.kind },
+                        via: activeVias().map(v => ({ id: v.station.id, name: v.station.name, kind: v.station.kind, stay: v.stay || 0 })),
+                        params: params.toString(),
+                    },
                 };
                 if (!silent) rememberRoute(from, destStation);
             }
             lastLoadedAt = Date.now();
             render();
             scheduleRefresh();
+            if (opts.expandKey) {
+                const hit = [...document.querySelectorAll('#routesList .route-card')].find(el => el.dataset.key === opts.expandKey);
+                if (hit) setTimeout(() => hit.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+                else A.showToast('Die gespeicherte Fahrt ist nicht mehr im Fahrplan – hier die Verbindungen um diese Zeit', 'info');
+            }
         } catch (err) {
             console.warn('Verbindungssuche:', err);
             if (silent) return;
@@ -583,9 +597,11 @@
         $('routesLater').hidden = !state.later;
     }
 
-    function card(c, idx, isFastest) {
+    function card(c, idx, isFastest, ctx) {
+        ctx = ctx || {};
         const el = document.createElement('article');
         el.className = 'route-card' + (c.cancelled ? ' is-cancelled' : '') + (c.broken ? ' is-broken' : '');
+        el.dataset.key = c.key || '';
         el.setAttribute('role', 'listitem');
         el.style.setProperty('--i', idx);
         const open = expanded.has(c.key);
@@ -601,6 +617,7 @@
         if (isFastest && !c.cancelled) badges.push('<span class="route-chip good">Schnellste</span>');
         if (c.price) badges.push(`<span class="route-chip price" title="${esc(priceTitle(c))}"><svg class="ico" aria-hidden="true"><use href="#i-ticket"/></svg>${esc(fmtPrice(c.price))}</span>`);
         if (c.dticket) badges.push('<span class="route-chip good" title="Mit dem Deutschlandticket nutzbar">D-Ticket</span>');
+        if (!ctx.saved && isSaved(c)) badges.push('<span class="route-chip saved" title="Gespeichert"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Gespeichert</span>');
 
         const mins = A.isNowMode() ? minutesUntil(c.dep && c.dep.iso) : null;
         const countdown = mins != null && mins >= 0 && mins <= 90
@@ -616,7 +633,7 @@
                 ${bar(c)}
                 <span class="route-toggle-hint"><span>${open ? 'Weniger' : 'Details'}</span><span class="chev" aria-hidden="true">▾</span></span>
             </button>
-            <div class="route-details"${open ? '' : ' hidden'}>${details(c)}</div>
+            <div class="route-details"${open ? '' : ' hidden'}>${details(c, ctx)}</div>
         `;
         el.querySelector('.route-summary').addEventListener('click', () => {
             const isOpen = !el.classList.contains('open');
@@ -626,7 +643,7 @@
             el.querySelector('.route-toggle-hint span').textContent = isOpen ? 'Weniger' : 'Details';
             if (isOpen) expanded.add(c.key); else expanded.delete(c.key);
         });
-        wireDetails(el, c);
+        wireDetails(el, c, ctx);
         if (window.MVBFormation) {
             el.querySelectorAll('.fm-leg').forEach((slot) => {
                 try { window.MVBFormation.mountLeg(slot, c.legs[Number(slot.dataset.leg)]); } catch (e) { slot.remove(); }
@@ -683,7 +700,8 @@
 
     /* Timeline rows: [time | rail | content]. The rail draws the coloured ride segments and the dotted walks,
        a transfer at the very same stop merges arrival + departure into one node. */
-    function details(c) {
+    function details(c, ctx) {
+        ctx = ctx || {};
         const items = c.legs || [];
         const rows = [];
         let prevSeg = null;        // what the rail above the next stop looks like
@@ -719,6 +737,7 @@
         const out = [`<div class="tl">${rows.join('')}</div>`];
         out.push(`<div class="route-actions">
             <button type="button" class="route-action primary" data-act="follow"${transit.some(l => l.journeyId) ? '' : ' disabled'}><span class="live-dot" aria-hidden="true"></span>Fahrt verfolgen</button>
+            <button type="button" class="route-action save${isSaved(c) ? ' on' : ''}" data-act="save" aria-pressed="${isSaved(c)}"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg><span>${isSaved(c) ? 'Gespeichert' : 'Speichern'}</span></button>
             <button type="button" class="route-action" data-act="share"><svg class="ico" aria-hidden="true"><use href="#i-share"/></svg>Teilen</button>
             <button type="button" class="route-action" data-act="return"><svg class="ico" aria-hidden="true"><use href="#i-swap"/></svg>Rückfahrt</button>
         </div>`);
@@ -814,7 +833,8 @@
         </div>`;
     }
 
-    function wireDetails(el, c) {
+    function wireDetails(el, c, ctx) {
+        ctx = ctx || {};
         el.querySelectorAll('.tl-stops-toggle').forEach(b => {
             b.addEventListener('click', () => {
                 const ol = b.nextElementSibling;
@@ -838,9 +858,10 @@
         el.querySelectorAll('.route-action').forEach(b => {
             b.addEventListener('click', () => {
                 const act = b.dataset.act;
-                if (act === 'follow') follow(c, null);
-                else if (act === 'share') share(c);
-                else if (act === 'return') reverse();
+                if (act === 'follow') follow(c, null, ctx);
+                else if (act === 'share') share(c, ctx);
+                else if (act === 'return') { if (ctx.saved) loadSaved(ctx.saved, true); else reverse(); }
+                else if (act === 'save') toggleSave(c, ctx, b);
             });
         });
     }
@@ -872,10 +893,11 @@
         return deps;
     }
 
-    function follow(c, legIdx) {
+    function follow(c, legIdx, ctx) {
         if (legIdx == null) {
             // whole journey: boarding → stops → walk → next vehicle …
-            A.openTripView(c, tripContext(c));
+            if (ctx && ctx.saved) closeSaved();
+            A.openTripView(c, tripContext(c, ctx));
             return;
         }
         const deps = legDeps(c);
@@ -887,19 +909,25 @@
         A.handleItemSelection(pick);
     }
 
-    function tripContext(c) {
-        const from = (state.from && state.from.name) || A.getCurrentStation().name;
-        const to = (state.to && state.to.name) || (destStation && destStation.name);
+    function endNames(ctx) {
+        if (ctx && ctx.saved) return { from: ctx.saved.search.from.name, to: ctx.saved.search.to.name };
         return {
-            key: c.key, from: shortName(from), to: shortName(to),
-            legDeps: legDeps(c),
-            getFresh: () => state.conns.find(x => x.key === c.key) || c,
+            from: (state.from && state.from.name) || A.getCurrentStation().name,
+            to: (state.to && state.to.name) || (destStation && destStation.name),
         };
     }
 
-    function share(c) {
-        const from = (state.from && state.from.name) || A.getCurrentStation().name;
-        const to = (state.to && state.to.name) || (destStation && destStation.name);
+    function tripContext(c, ctx) {
+        const { from, to } = endNames(ctx);
+        return {
+            key: c.key, from: shortName(from), to: shortName(to),
+            legDeps: legDeps(c),
+            getFresh: () => state.conns.find(x => x.key === c.key) || (getSaved().find(e => e.id === c.key) || {}).conn || c,
+        };
+    }
+
+    function share(c, ctx) {
+        const { from, to } = endNames(ctx);
         const lines = c.legs.filter(l => l.kind === 'transit').map(l =>
             `${l.from.rt || l.from.planned} ${l.label} ab ${l.from.name}${l.from.platform ? ' (' + l.from.platform + ')' : ''} → ${l.to.name} an ${l.to.rt || l.to.planned}`);
         const viaTxt = (c.via || []).length ? ` (über ${c.via.map(v => shortName(v.name)).join(', ')})` : '';
@@ -948,6 +976,264 @@
     }
 
     // ------------------------------------------------------------------
+    // Gespeicherte Verbindungen (lokal, mit Zwischenhalten)
+    // ------------------------------------------------------------------
+    let savedOverlay = null;
+    let savedLastFocus = null;
+    const refreshing = new Set();
+
+    const isoMs = (iso) => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.getTime() : 0; };
+    const arrMs = (c) => isoMs((c.arr && (c.arr.iso || c.arr.plannedIso)) || '');
+    const depMs = (c) => isoMs((c.dep && (c.dep.iso || c.dep.plannedIso)) || '');
+
+    function getSaved() {
+        try {
+            const l = JSON.parse(localStorage.getItem(SAVED_KEY) || '[]');
+            const limit = Date.now() - 14 * 86400000;                    // past trips stay two weeks
+            return Array.isArray(l) ? l.filter(e => e && e.id && e.conn && e.search && (arrMs(e.conn) || e.savedAt) > limit) : [];
+        } catch (e) { return []; }
+    }
+
+    function putSaved(list) {
+        try { localStorage.setItem(SAVED_KEY, JSON.stringify(list.slice(0, SAVED_MAX))); }
+        catch (e) { A.showToast('Speicher voll – lösch ein paar alte Verbindungen', 'warning'); return false; }
+        updateSavedBadge();
+        return true;
+    }
+
+    function isSaved(c) { return !!(c && c.key) && getSaved().some(e => e.id === c.key); }
+
+    function toggleSave(c, ctx, btn) {
+        const list = getSaved();
+        const idx = list.findIndex(e => e.id === c.key);
+        if (idx >= 0) {
+            list.splice(idx, 1);
+            putSaved(list);
+            A.showToast('Gespeicherte Verbindung entfernt', 'info');
+        } else {
+            const search = (ctx && ctx.saved && ctx.saved.search) || state.search;
+            if (!search) return;
+            list.unshift({ id: c.key, savedAt: Date.now(), updatedAt: Date.now(), conn: JSON.parse(JSON.stringify(c)), search });
+            if (!putSaved(list)) return;
+            const vs = (search.via || []).length ? ` · über ${search.via.map(v => shortName(v.name)).join(', ')}` : '';
+            A.showToast('Verbindung gespeichert', 'success', { sub: `${shortName(search.from.name)} → ${shortName(search.to.name)}${vs} – findest du unter „Gespeichert“` });
+        }
+        const on = isSaved(c);
+        document.querySelectorAll('.route-card').forEach(el => {
+            if (el.dataset.key !== c.key) return;
+            el.querySelectorAll('.route-action.save').forEach(x => {
+                x.classList.toggle('on', on);
+                x.setAttribute('aria-pressed', String(on));
+                x.querySelector('span').textContent = on ? 'Gespeichert' : 'Speichern';
+                x.classList.remove('pop'); void x.offsetWidth; if (on) x.classList.add('pop');
+            });
+            if (!el.closest('.saved-sheet')) {
+                const badges = el.querySelector('.route-badges');
+                const chip = badges && badges.querySelector('.route-chip.saved');
+                if (on && badges && !chip) badges.insertAdjacentHTML('beforeend', '<span class="route-chip saved" title="Gespeichert"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Gespeichert</span>');
+                if (!on && chip) chip.remove();
+            }
+        });
+        if (savedOverlay && !savedOverlay.hidden) renderSaved();
+    }
+
+    function updateSavedBadge() {
+        const n = getSaved().filter(e => arrMs(e.conn) > Date.now()).length;
+        const b = $('savedConnsCount');
+        if (b) { b.hidden = n === 0; b.textContent = String(n); }
+    }
+
+    function dayLabel(iso) {
+        const off = dayOffsetOf(iso);
+        const d = new Date((iso || '').slice(0, 10) + 'T12:00:00');
+        const date = isNaN(d) ? '' : d.toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit' });
+        if (off === 0) return { main: 'Heute', date };
+        if (off === 1) return { main: 'Morgen', date };
+        if (off === -1) return { main: 'Gestern', date };
+        return { main: date, date: '' };
+    }
+
+    function buildSaved() {
+        savedOverlay = document.createElement('div');
+        savedOverlay.className = 'settings-overlay saved-overlay';
+        savedOverlay.hidden = true;
+        savedOverlay.innerHTML = `
+            <div class="settings-sheet saved-sheet" role="dialog" aria-modal="true" aria-labelledby="savedTitle" tabindex="-1">
+                <div class="settings-handle" aria-hidden="true"></div>
+                <div class="settings-head">
+                    <h2 id="savedTitle"><svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg>Gespeicherte Verbindungen</h2>
+                    <button type="button" class="settings-done" data-sclose>Fertig</button>
+                </div>
+                <div class="settings-body saved-body"></div>
+            </div>`;
+        (document.getElementById('app') || document.body).appendChild(savedOverlay);
+        savedOverlay.addEventListener('click', (e) => {
+            if (e.target === savedOverlay || e.target.closest('[data-sclose]')) { closeSaved(); return; }
+            const t = e.target.closest('[data-sact]');
+            if (!t) return;
+            const entry = getSaved().find(x => x.id === t.closest('.saved-item').dataset.id);
+            if (!entry) return;
+            if (t.dataset.sact === 'remove') {
+                putSaved(getSaved().filter(x => x.id !== entry.id));
+                const item = t.closest('.saved-item');
+                item.classList.add('leaving');
+                setTimeout(renderSaved, 220);
+                document.querySelectorAll(`#routesList .route-card`).forEach(el => {
+                    if (el.dataset.key === entry.id) { const ch = el.querySelector('.route-chip.saved'); if (ch) ch.remove(); }
+                });
+            } else if (t.dataset.sact === 'search') {
+                loadSaved(entry, false);
+            } else if (t.dataset.sact === 'refresh') {
+                refreshSaved(entry, true);
+            }
+        });
+        savedOverlay.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); closeSaved(); } });
+    }
+
+    function openSaved() {
+        if (!savedOverlay) buildSaved();
+        savedLastFocus = document.activeElement;
+        renderSaved();
+        savedOverlay.hidden = false;
+        document.body.classList.add('settings-open');
+        requestAnimationFrame(() => savedOverlay.classList.add('show'));
+        const sheet = savedOverlay.querySelector('.saved-sheet');
+        if (sheet) sheet.focus();
+        // live state for the next trips (one after another, gently)
+        const soon = getSaved().filter(e => { const d = depMs(e.conn); return d > Date.now() - 30 * 60000 && d < Date.now() + 24 * 3600000; });
+        soon.slice(0, 5).reduce((p, e) => p.then(() => refreshSaved(e, false)), Promise.resolve());
+    }
+
+    function closeSaved() {
+        if (!savedOverlay || savedOverlay.hidden) return;
+        savedOverlay.classList.remove('show');
+        document.body.classList.remove('settings-open');
+        setTimeout(() => { savedOverlay.hidden = true; }, 180);
+        if (savedLastFocus && savedLastFocus.focus) savedLastFocus.focus();
+    }
+
+    function renderSaved() {
+        if (!savedOverlay) return;
+        const body = savedOverlay.querySelector('.saved-body');
+        const list = getSaved();
+        const now = Date.now();
+        const upcoming = list.filter(e => arrMs(e.conn) > now).sort((a, b) => depMs(a.conn) - depMs(b.conn));
+        const past = list.filter(e => arrMs(e.conn) <= now).sort((a, b) => depMs(b.conn) - depMs(a.conn));
+        body.innerHTML = '';
+        if (!list.length) {
+            body.innerHTML = `<div class="saved-empty">
+                <span class="saved-empty-ico" aria-hidden="true"><svg class="ico"><use href="#i-bookmark"/></svg></span>
+                <strong>Noch nichts gespeichert</strong>
+                <span>Öffne eine Verbindung und tippe auf <b>„Speichern“</b>. Zwischenhalte und Aufenthalte werden mitgespeichert – und hier bekommst du die Fahrt später mit Live-Daten zurück.</span>
+            </div>`;
+            return;
+        }
+        const group = (title, items, isPast) => {
+            if (!items.length) return;
+            const h = document.createElement('h3');
+            h.className = 'set-heading saved-group';
+            h.textContent = `${title} · ${items.length}`;
+            body.appendChild(h);
+            items.forEach(e => body.appendChild(savedItem(e, isPast)));
+        };
+        group('Demnächst', upcoming, false);
+        group('Vergangen', past, true);
+    }
+
+    function savedItem(e, isPast) {
+        const s = e.search;
+        const dl = dayLabel(e.conn.dep && e.conn.dep.plannedIso);
+        const vias = (s.via || []).length ? `<span class="saved-via"><svg class="ico" aria-hidden="true"><use href="#i-via"/></svg>über ${esc(s.via.map(v => shortName(v.name) + (v.stay ? ` (${stayTxt(v.stay)})` : '')).join(', '))}</span>` : '';
+        const upd = e.updatedAt ? new Date(e.updatedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+        const wrap = document.createElement('section');
+        wrap.className = 'saved-item' + (isPast ? ' past' : '') + (refreshing.has(e.id) ? ' refreshing' : '') + (e.missing ? ' missing' : '');
+        wrap.dataset.id = e.id;
+        wrap.innerHTML = `
+            <header class="saved-head">
+                <div class="saved-title">
+                    <span class="saved-when"><b>${esc(dl.main)}</b>${dl.date ? ` · ${esc(dl.date)}` : ''}${isPast ? ' · vorbei' : ''}</span>
+                    <span class="saved-route">${esc(shortName(s.from.name))} <span aria-hidden="true">→</span> ${esc(shortName(s.to.name))}</span>
+                    ${vias}
+                </div>
+                <div class="saved-tools">
+                    ${isPast ? '' : `<button type="button" class="via-tool saved-refresh" data-sact="refresh" title="Live-Stand holen" aria-label="Live-Stand holen"><svg class="ico" aria-hidden="true"><use href="#i-refresh"/></svg></button>`}
+                    <button type="button" class="via-tool" data-sact="remove" title="Entfernen" aria-label="Gespeicherte Verbindung entfernen"><svg class="ico" aria-hidden="true"><use href="#i-trash"/></svg></button>
+                </div>
+            </header>`;
+        const cardEl = card(e.conn, 0, false, { saved: e });
+        wrap.appendChild(cardEl);
+        const foot = document.createElement('div');
+        foot.className = 'saved-foot';
+        foot.innerHTML = `<span>${e.missing ? '<b class="warn">Nicht mehr im Fahrplan gefunden</b> · ' : ''}${isPast ? 'Gespeichert' : (upd ? `Live-Stand ${esc(upd)}` : '')}</span>
+            <button type="button" class="saved-search" data-sact="search"><svg class="ico" aria-hidden="true"><use href="#i-search"/></svg>${isPast ? 'Strecke jetzt suchen' : 'In der Suche öffnen'}</button>`;
+        wrap.appendChild(foot);
+        return wrap;
+    }
+
+    async function refreshSaved(entry, manual) {
+        if (refreshing.has(entry.id)) return;
+        const c = entry.conn;
+        const iso = (c.dep && c.dep.plannedIso) || '';
+        if (!iso) return;
+        refreshing.add(entry.id);
+        const item = savedOverlay && savedOverlay.querySelector(`.saved-item[data-id="${CSS.escape(entry.id)}"]`);
+        if (item) item.classList.add('refreshing');
+        try {
+            const p = new URLSearchParams(entry.search.params || '');
+            p.delete('page'); p.delete('arrive');
+            const t = new Date(iso); t.setMinutes(t.getMinutes() - 1);
+            const pad = (n) => String(n).padStart(2, '0');
+            p.set('date', `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`);
+            p.set('time', `${pad(t.getHours())}:${pad(t.getMinutes())}`);
+            const res = await fetch(`${A.apiBase}/routes?${p.toString()}`);
+            const data = await res.json();
+            if (!res.ok || !data || data.error) throw new Error((data && data.error) || 'Laden fehlgeschlagen');
+            const conns = data.connections || [];
+            const firstLeg = (x) => (x.legs || []).find(l => l.kind === 'transit') || {};
+            const fresh = conns.find(x => x.key === entry.id) || conns.find(x => firstLeg(x).line === firstLeg(c).line &&
+                (firstLeg(x).from || {}).plannedIso === (firstLeg(c).from || {}).plannedIso && (x.arr || {}).plannedIso === (c.arr || {}).plannedIso);
+            const list = getSaved();
+            const e2 = list.find(x => x.id === entry.id);
+            if (e2) {
+                if (fresh) { e2.conn = fresh; e2.updatedAt = Date.now(); e2.missing = false; }
+                else e2.missing = true;
+                putSaved(list);
+            }
+            if (manual) A.showToast(fresh ? 'Live-Stand aktualisiert' : 'Diese Fahrt steht so nicht mehr im Fahrplan', fresh ? 'success' : 'warning');
+        } catch (err) {
+            if (manual) A.showToast(err.message || 'Aktualisieren fehlgeschlagen', 'warning');
+        } finally {
+            refreshing.delete(entry.id);
+            if (savedOverlay && !savedOverlay.hidden) renderSaved();
+        }
+    }
+
+    function loadSaved(entry, reversed) {
+        const s = entry.search;
+        const from = reversed ? s.to : s.from, to = reversed ? s.from : s.to;
+        A.setCurrentStation(from);
+        setDest(to);
+        const vs = (s.via || []).map(v => ({ station: { id: v.id, name: v.name, kind: v.kind }, text: v.name, stay: v.stay || 0 }));
+        setVias(reversed ? vs.reverse() : vs);
+        const useTime = !reversed && arrMs(entry.conn) > Date.now();      // upcoming or under way: exactly this trip
+        const nowBtn = $('nowBtn');
+        if (useTime) {
+            const t = new Date(isoMs(entry.conn.dep.plannedIso)); t.setMinutes(t.getMinutes() - 1);
+            const pad = (n) => String(n).padStart(2, '0');
+            const di = $('depDate'), ti = $('depTime');
+            if (di) { di.value = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`; di.dispatchEvent(new Event('change')); }
+            if (ti) { ti.value = `${pad(t.getHours())}:${pad(t.getMinutes())}`; ti.dispatchEvent(new Event('change')); }
+        } else if (nowBtn && !A.isNowMode()) {
+            nowBtn.click();
+        }
+        setTimeMode('dep');
+        closeSaved();
+        A.switchTab('departures');
+        A.setPlanView('routes');
+        search({ expandKey: useTime ? entry.id : null });
+    }
+
+    // ------------------------------------------------------------------
     // Init
     // ------------------------------------------------------------------
     function init() {
@@ -974,6 +1260,10 @@
         if (sw) sw.addEventListener('click', swap);
         const va = $('viaAddBtn');
         if (va) va.addEventListener('click', addVia);
+        const sb = $('savedConnsBtn');
+        if (sb) sb.addEventListener('click', openSaved);
+        updateSavedBadge();
+        window.addEventListener('storage', (e) => { if (e.key === SAVED_KEY) updateSavedBadge(); });
         renderVias();
         document.querySelectorAll('#timeModeGroup .plan-seg-btn').forEach(b => {
             b.addEventListener('click', () => {
@@ -998,7 +1288,7 @@
         setInterval(() => {
             const view = $('planRoutes');
             if (!view || view.hidden || !state.conns.length || !A.isNowMode()) return;
-            document.querySelectorAll('.route-card').forEach((cardEl, i) => {
+            document.querySelectorAll('#routesList .route-card').forEach((cardEl, i) => {
                 const c = state.conns[i];
                 const span = cardEl.querySelector('.route-countdown');
                 if (!c || !span) return;
@@ -1055,6 +1345,7 @@
         getVias: () => activeVias().map(v => ({ id: v.station.id, name: v.station.name, stay: v.stay })),
         setVias: (list) => setVias((list || []).map(v => ({ station: v.id || v.name ? { id: v.id, name: v.name } : null, stay: v.stay || 0 }))),
         _pickVia: (i, st) => pickVia(i, st), addVia,
+        openSaved, closeSaved, getSaved: () => getSaved(),
         followTrip: (c) => A.openTripView(c, tripContext(c)),
     };
 

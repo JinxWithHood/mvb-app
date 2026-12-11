@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=18.0">
+  <link rel="stylesheet" href="styles.css?v=18.1">
 </head>
 <body>
   <!-- SVG Icon Sprite -->
@@ -54,6 +54,8 @@
     <symbol id="i-expand" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></symbol>
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6.5 3.5h11a1 1 0 0 1 1 1V21l-6.5-4.2L5.5 21V4.5a1 1 0 0 1 1-1Z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
     <symbol id="i-via" viewBox="0 0 24 24"><path d="M12 3.5 20.5 12 12 20.5 3.5 12Z"/></symbol>
     <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/></symbol>
@@ -295,6 +297,9 @@
                 </div>
                 <button type="button" class="plan-options-btn only-routes" id="planOptionsBtn" aria-label="Optionen für die Verbindungssuche">
                   <svg class="ico" aria-hidden="true"><use href="#i-sliders"/></svg><span>Optionen</span><span class="plan-options-count" id="planOptionsCount" hidden>0</span>
+                </button>
+                <button type="button" class="plan-options-btn saved-btn only-routes" id="savedConnsBtn" aria-label="Gespeicherte Verbindungen">
+                  <svg class="ico" aria-hidden="true"><use href="#i-bookmark"/></svg><span>Gespeichert</span><span class="saved-count" id="savedConnsCount" hidden>0</span>
                 </button>
               </div>
 
@@ -1107,7 +1112,7 @@
   <script src="offline.js?v=1.0"></script>
   <script src="app.js?v=12.3"></script>
   <script src="formation.js?v=2.0"></script>
-  <script src="routes.js?v=1.9"></script>
+  <script src="routes.js?v=2.0"></script>
   <script src="secret.js?v=3.3"></script>
   <script src="fcm.js?v=1.5"></script>
   <script src="pin.js?v=1.2"></script>
