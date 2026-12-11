@@ -10415,3 +10415,12 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 @media (max-width: 480px) { .dfi { padding: 7px; } }
 /* the loading veil over the map is only a hint – taps go through to the map */
 .map-loading { pointer-events: none; }
+/* Optionen + Gespeichert teilen sich eine Zeile (weniger voll auf dem Handy) */
+.plan-when > .plan-options-btn { flex: 1 1 calc(50% - 4px); min-width: 0; justify-content: center; }
+.plan-when > .plan-options-btn span:not([class]) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (min-width: 1024px) { .plan-when > .plan-options-btn { flex: 0 0 auto; } }
+@media (max-width: 480px) {
+  .plan-when > .plan-options-btn { padding: 0 10px; gap: 6px; }
+  .plan-when > .plan-options-btn .plan-options-count, .plan-when > .plan-options-btn .saved-count {
+    position: absolute; top: -7px; right: -5px; box-shadow: 0 0 0 2px var(--card-solid); }
+}
