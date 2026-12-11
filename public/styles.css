@@ -10354,15 +10354,7 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 /* -------------------------------------------------------
    DFI-Anzeigetafel (Abfahrten wie an der Haltestelle)
    ------------------------------------------------------- */
-.board-head-tools { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-.dfi-toggle { display: inline-flex; padding: 3px; gap: 2px; border-radius: 12px; background: var(--surface); border: 1.5px solid var(--card-border); }
-.dfi-toggle button { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px; border: 0; border-radius: 9px; cursor: pointer;
-  background: transparent; color: var(--text-secondary); font-weight: 800; font-size: 12.5px; transition: background var(--duration-fast), color var(--duration-fast); }
-.dfi-toggle button .ico { width: 15px; height: 15px; }
-.dfi-toggle button.active { background: var(--primary); color: var(--on-primary); }
-@media (max-width: 420px) { .dfi-toggle button { padding: 0 9px; } .dfi-toggle button .ico { display: none; } }
 
-.departures-list.is-dfi { display: block; }
 .dfi-wrap { display: flex; flex-direction: column; gap: 10px; }
 
 /* the device: dark metal bezel around an LED dot-matrix screen */
@@ -10411,7 +10403,6 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 }
 @media (prefers-reduced-motion: reduce) { .dfi-colon, .dfi-row, .dfi-dest.scroll > span, .dfi-row.is-now .dfi-min b { animation: none; } }
 .dfi { padding: 10px; }
-.dfi-wrap.multi { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 14px; }
 @media (max-width: 480px) { .dfi { padding: 7px; } }
 /* the loading veil over the map is only a hint – taps go through to the map */
 .map-loading { pointer-events: none; }
@@ -10424,3 +10415,23 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
   .plan-when > .plan-options-btn .plan-options-count, .plan-when > .plan-options-btn .saved-count {
     position: absolute; top: -7px; right: -5px; box-shadow: 0 0 0 2px var(--card-solid); }
 }
+
+/* DFI-Tafel im Haltestellen-Popup der Live-Karte */
+.dfi-wrap { display: flex; flex-direction: column; gap: 8px; }
+.hst-popup .hst-deps { margin-top: 8px; }
+.hst-popup .dfi { padding: 6px; border-radius: 11px; }
+.hst-popup .dfi-screen { padding: 7px 9px 9px; border-radius: 6px; }
+.hst-popup .dfi-head { font-size: .98rem; }
+.hst-popup .dfi-row { font-size: .98rem; padding: 2px 0; }
+.hst-popup .dfi-cols { font-size: .62rem; }
+.hst-popup .dfi-cols, .hst-popup .dfi-row { grid-template-columns: 2.6em minmax(0, 1fr) 4.4em; column-gap: .5em; }
+.hst-popup .dfi-empty { font-size: .9rem; padding: 8px 0 2px; }
+.dfi-row.static { cursor: default; }
+.dfi-row.static:hover { background: transparent; }
+.hst-popup .leaflet-popup-content { max-height: min(62vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
+/* column titles sit exactly over their columns (grid in the row's font size, small text inside) */
+.dfi-cols { font-size: 1.32rem; padding: 0 0 2px; }
+.dfi-cols span { font-size: .55em; }
+@media (max-width: 480px) { .dfi-cols { font-size: 1.08rem; } }
+.hst-popup .dfi-cols { font-size: .98rem; }
+.hst-popup .dfi-cols span { font-size: .62em; }

@@ -1,34 +1,17 @@
 /* =====================================================================
    DFI-Anzeigetafel – Abfahrten wie auf der LED-Tafel an der Haltestelle
-   (bernsteinfarbene Punktmatrix: Linie · Ziel · Abfahrt in Minuten)
-   Umschaltbar Tafel / Liste, Wahl wird gemerkt. Zeilen sind klickbar
-   (öffnen den Live-Verlauf wie in der Liste).
+   (bernsteinfarbene Punktmatrix: Linie · Ziel · Abfahrt in Minuten).
+   Wird auf der Live-Karte beim Antippen einer Haltestelle gezeigt:
+   je Bussteig eine Tafel, die nächsten 5, Ausfälle erscheinen nicht.
    ===================================================================== */
 (function () {
     'use strict';
 
-    const KEY = 'dep_view';
     const MAX_ROWS = 5;            // like the real board: the next five
     let last = null;               // { el, deps, opts } for the minute ticker
     let ticker = null;
 
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-    const view = () => { try { return localStorage.getItem(KEY) || 'dfi'; } catch (e) { return 'dfi'; } };
-    const active = () => view() === 'dfi';
-
-    function setView(v) {
-        try { localStorage.setItem(KEY, v); } catch (e) { /* private mode */ }
-        syncToggle();
-        document.dispatchEvent(new CustomEvent('mvb:depview', { detail: v }));
-    }
-
-    function syncToggle() {
-        document.querySelectorAll('.dfi-toggle [data-dview]').forEach(b => {
-            const on = b.dataset.dview === view();
-            b.classList.toggle('active', on);
-            b.setAttribute('aria-pressed', String(on));
-        });
-    }
 
     /* "Str 9" -> "9", "Bus 73" -> "73", "S1" stays */
     function lineText(dep) {
@@ -93,7 +76,6 @@
         const groups = plats.length ? plats.map(p => ({ p, deps: live.filter(d => platformOf(d) === p) })) : [{ p: '', deps: [] }];
 
         el.innerHTML = '';
-        el.classList.add('is-dfi');
         const wrap = document.createElement('div');
         wrap.className = 'dfi-wrap' + (groups.length > 1 ? ' multi' : '');
         groups.forEach(g => {
@@ -135,7 +117,8 @@
                 r.innerHTML = `<span class="dfi-line">${esc(lineText(dep))}</span>`
                     + `<span class="dfi-dest"><span>${esc(destText(dep))}</span></span>`
                     + `<span class="dfi-min">${esc(w.txt)}</span>`;
-                r.addEventListener('click', () => opts.onSelect && opts.onSelect(dep));
+                if (opts.onSelect) r.addEventListener('click', () => opts.onSelect(dep));
+                else { r.tabIndex = -1; r.classList.add('static'); }
                 list.appendChild(r);
             });
             wrap.appendChild(board);
@@ -160,7 +143,7 @@
     function startTicker() {
         if (ticker) return;
         ticker = setInterval(() => {
-            if (!last || !document.body.contains(last.el) || !active()) return;
+            if (!last || !document.body.contains(last.el)) return;
             const now = new Date();
             last.el.querySelectorAll('.dfi-clock').forEach(c => { c.innerHTML = clockText(now); });
             last.el.querySelectorAll('.dfi-row').forEach(r => {
@@ -174,12 +157,7 @@
         }, 10000);
     }
 
-    document.addEventListener('click', (e) => {
-        const b = e.target.closest('.dfi-toggle [data-dview]');
-        if (b) setView(b.dataset.dview);
-    });
-    document.addEventListener('DOMContentLoaded', syncToggle);
-    window.addEventListener('resize', () => { if (last && active()) last.el.querySelectorAll('.dfi').forEach(markOverflow); });
+    window.addEventListener('resize', () => { if (last && document.body.contains(last.el)) last.el.querySelectorAll('.dfi').forEach(markOverflow); });
 
-    window.MVBDfi = { active, render, setView, view };
+    window.MVBDfi = { render };
 })();

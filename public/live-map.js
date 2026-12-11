@@ -413,8 +413,8 @@
                     ${badges ? `<div class="hst-pop-lines">${badges}</div>` : ''}
                     <div class="hst-deps" aria-live="polite"><div class="hst-dep-wait">Abfahrten werden geladen …</div></div>
                     <button type="button" class="hst-all" hidden>Alle Abfahrten</button>
-                </div>`, { className: 'mv-popup hst-popup', closeButton: true, offset: [0, -34], maxWidth: 300, minWidth: 250 });
-            m.on('popupopen', e => openStopBoard(e.popup, st));
+                </div>`, { className: 'mv-popup hst-popup', closeButton: true, offset: [0, -34], maxWidth: 340, minWidth: 290, maxHeight: Math.max(260, Math.min(520, window.innerHeight - 300)), autoPanPaddingTopLeft: [16, 120], autoPanPaddingBottomRight: [16, 90] });
+            m.on('popupopen', e => { e.popup._panned = false; openStopBoard(e.popup, st); });
             m.on('popupclose', () => closeStopBoard());
             m.addTo(stationLayer);
         });
@@ -447,7 +447,13 @@
         return data;
     }
 
-    function renderStopBoard(box, deps) {
+    function renderStopBoard(box, deps, st) {
+        // the stop's LED board(s) – like the DFI at the platform
+        if (window.MVBDfi) {
+            const list = (Array.isArray(deps) ? deps : []).filter(d => { const t = depEpoch(d); return t != null && t > Date.now() - 60000; });
+            window.MVBDfi.render(box, list, { station: { name: (st && st.name) || '' }, nowMode: true });
+            return;
+        }
         const now = Date.now();
         const list = (Array.isArray(deps) ? deps : [])
             .map(d => ({ d, t: depEpoch(d) }))
@@ -482,10 +488,10 @@
                 if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
                 const box = part('.hst-deps');
                 if (!box || !popup.isOpen()) return;
-                renderStopBoard(box, Array.isArray(data) ? data : data.departures);
+                renderStopBoard(box, Array.isArray(data) ? data : data.departures, station || st);
                 const all = part('.hst-all');
                 if (all) all.hidden = false;
-                if (popup._updateLayout) { popup._updateLayout(); popup._updatePosition(); }
+                if (popup._updateLayout) { popup._updateLayout(); popup._updatePosition(); if (!popup._panned && popup._adjustPan) { popup._panned = true; popup._adjustPan(); } }
             } catch (e) {
                 console.warn('Haltestellen-Abfahrten:', e);
                 const box = part('.hst-deps');

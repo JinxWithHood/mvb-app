@@ -1912,8 +1912,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
-    document.addEventListener('mvb:depview', () => { if (departuresCache) renderDepartures(departuresCache, true); });
-
     function renderDepartures(deps, silent = false) {
         if (silent) {
             departuresList.classList.add('no-animation');
@@ -1950,14 +1948,6 @@ document.addEventListener('DOMContentLoaded', () => {
         });
 
         departuresList.innerHTML = '';
-        departuresList.classList.remove('is-dfi');
-        if (window.MVBDfi && window.MVBDfi.active() && filtered.length) {
-            // LED-Anzeigetafel wie an der Haltestelle (umschaltbar auf Liste)
-            departuresEmpty.hidden = true;
-            window.MVBDfi.render(departuresList, filtered, { station: currentStation, nowMode: isNowModeActive, onSelect: handleItemSelection });
-            if (departuresStaleAt && window.MVBOffline) window.MVBOffline.banner(departuresList, departuresStaleAt, 'Gespeicherte Abfahrten');
-            return;
-        }
         if (departuresStaleAt && window.MVBOffline) window.MVBOffline.banner(departuresList, departuresStaleAt, 'Gespeicherte Abfahrten');
 
         if (!filtered.length) {
