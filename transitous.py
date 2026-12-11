@@ -5,6 +5,7 @@ https://transitous.org – Community-Projekt, frei nutzbar bei fairer Nutzung.
 Wird genutzt, wenn bahn.de den Server sperrt: Haltestellensuche, Abfahrten,
 Verbindungen und Fahrtverläufe für ganz Deutschland (U-Bahn Berlin, Tram, Bus …).
 """
+import re
 import datetime
 import json
 import threading
@@ -123,12 +124,14 @@ def resolve(name):
     """Best stop for a free-text name (prefers matching city before the comma)."""
     if not name:
         return None
-    cands = geocode(name, limit=8)
+    full = re.sub(r'\bhbf\b\.?', 'Hauptbahnhof', name, flags=re.I)      # DELFI writes "Gera Hauptbahnhof"
+    cands = geocode(full, limit=8) or (geocode(name, limit=8) if full != name else [])
     if not cands:
         return None
-    low = name.lower()
+    fold = lambda x: re.sub(r'[^a-z0-9äöüß]', '', (x or '').lower().replace('hauptbahnhof', 'hbf'))
+    low = fold(name)
     for c in cands:
-        if c['name'] and c['name'].lower() == low:
+        if c['name'] and fold(c['name']) == low:
             return c
     city = name.split(',')[0].strip().lower() if ',' in name else None
     if city:

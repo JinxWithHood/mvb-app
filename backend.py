@@ -1171,8 +1171,10 @@ def search_station():
         seen_names = {_name_key(n) for n in seen_names}
         def query_tr():
             try:
+                # Transitous (DELFI) spells it out: "Gera Hauptbahnhof", not "Gera Hbf"
+                q_tr = re.sub(r'\bhbf\b\.?', 'Hauptbahnhof', query, flags=re.I)
                 return [{"id": loc['id'], "name": loc['name'], "kind": "stop", "src": "tr"}
-                        for loc in transitous.geocode(query, limit=10)]
+                        for loc in transitous.geocode(q_tr, limit=10)]
             except Exception as ex:
                 print(f"[WARN] Transitous search failed: {ex}")
                 return []
@@ -1201,20 +1203,10 @@ def search_station():
     except Exception as e:
         print(f"[ERROR] Search API: {e}")
 
-    # Outside Mitteldeutschland NASA only knows the trains – prefer the full stops from Transitous there
-    has_tr = any(r.get('src') == 'tr' for r in results)
-    if has_tr:
-        results = [r for r in results if not (r.get('_pt') and not _in_nasa_area(r['_pt']))]
-    # Transitous also knows Switzerland & co. – this is a German app
-    results = [r for r in results if not (r.get('src') == 'tr' and not str(r.get('id', '')).startswith('tr:de-'))]
-    for r in results:
-        r.pop('_pt', None)
-
-    # Relevance: real matches first (all query words in the name), fuzzy HAFAS guesses last,
-    # Magdeburg stations first within each tier
     def _fold(s):
         s = (s or '').lower()
-        for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss'), ('straße', 'str'), ('strasse', 'str')):
+        for a, b in (('ä', 'ae'), ('ö', 'oe'), ('ü', 'ue'), ('ß', 'ss'), ('straße', 'str'), ('strasse', 'str'),
+                     ('hauptbahnhof', 'hbf')):
             s = s.replace(a, b)
         return re.sub(r'[^a-z0-9]+', ' ', s).strip()
     q_tokens = [t for t in _fold(query).replace('strasse', 'str').split() if t]
@@ -1226,6 +1218,19 @@ def search_station():
         hits = sum(1 for t in q_tokens if t in n)
         return 2 if hits == len(q_tokens) else (1 if hits else 0)
 
+    # Outside Mitteldeutschland NASA only knows the trains – prefer the full stops from Transitous there,
+    # but never throw away an exact hit ("Gera Süd") that Transitous doesn't have under that name
+    tr_names = {_fold(r['name']) for r in results if r.get('src') == 'tr'}
+    if tr_names:
+        results = [r for r in results if not (r.get('_pt') and not _in_nasa_area(r['_pt'])
+                                              and not (_tier(r['name']) == 2 and _fold(r['name']) not in tr_names))]
+    # Transitous also knows Switzerland & co. – this is a German app
+    results = [r for r in results if not (r.get('src') == 'tr' and not str(r.get('id', '')).startswith('tr:de-'))]
+    for r in results:
+        r.pop('_pt', None)
+
+    # Relevance: real matches first (all query words in the name), fuzzy HAFAS guesses last,
+    # Magdeburg stations first within each tier
     ranked = sorted(enumerate(results), key=lambda p: (
         -_tier(p[1]["name"]), 0 if "magdeburg" in p[1]["name"].lower() else 1, p[0]))
     results = [r for _, r in ranked]
@@ -5458,8 +5463,12 @@ def _db_lid_for(station_id, station_name):
 
 
 def _nasa_id_for(station_id, station_name):
-    if station_id and not station_id.startswith('db:') and not station_id.startswith('A='):
+    if station_id and not station_id.startswith(('db:', 'A=', 'tr:')):
         return station_id
+    if (station_id or '').startswith('tr:') and not station_name:
+        station_name = (transitous.STOP_INFO.get(transitous.stop_id(station_id)) or {}).get('name')
+    if station_name:
+        station_name = re.sub(r'\bhauptbahnhof\b', 'Hbf', station_name, flags=re.I)   # NASA: "Gera Hbf"
     name = station_name or (dbweb.name_from_lid(dbweb.lid_from_id(station_id) or '') if station_id else None)
     if not name or not nasa_client:
         return None
@@ -5475,6 +5484,32 @@ def _parse_modes(raw):
         return None
     modes = [m for m in raw.split(',') if m in ('tram', 'bus', 'sbahn', 'ubahn', 'regional', 'express', 'ferry')]
     return modes or None
+
+
+@app.route('/api/search/check')
+def api_search_check():
+    """Diagnosis for the stop search: what each source answers (?q=Gera Hbf)."""
+    q = (request.args.get('q') or 'Gera Hbf').strip()
+    out = {'build': (os.environ.get('RENDER_GIT_COMMIT') or '')[:7], 'q': q}
+    try:
+        out['nasa'] = [{'id': l.id, 'name': l.name, 'lat': getattr(l, 'latitude', None), 'lon': getattr(l, 'longitude', None)}
+                       for l in (nasa_client.locations(q) if nasa_client else [])][:8]
+    except Exception as ex:
+        out['nasa'] = f'{ex.__class__.__name__}: {ex}'[:200]
+    try:
+        out['transitous'] = [{'id': l['id'], 'name': l['name'], 'lat': l.get('lat'), 'lon': l.get('lon')}
+                             for l in transitous.geocode(re.sub(r'\bhbf\b\.?', 'Hauptbahnhof', q, flags=re.I), limit=8)]
+    except Exception as ex:
+        out['transitous'] = f'{ex.__class__.__name__}: {ex}'[:200]
+    out['bahnde_blocked'] = dbweb.is_blocked()
+    with app.test_request_context('/api/search', query_string={'q': q}):
+        out['app_result'] = search_station().get_json()
+    out['via_ids'] = {'nasa': _nasa_id_for(None, q)}
+    try:
+        out['via_ids']['transitous'] = _tr_place_for(None, q)[0]
+    except Exception as ex:
+        out['via_ids']['transitous'] = f'{ex.__class__.__name__}: {ex}'[:200]
+    return jsonify(out)
 
 
 @app.route('/api/fares/check')
@@ -5680,7 +5715,7 @@ def _routes_nasa(c):
 
 # ---- Transitous ------------------------------------------------------------
 TR_PREFIX = 'tr|'
-NASA_AREA = (50.9, 53.1, 10.5, 13.2)    # lat min/max, lon min/max: Sachsen-Anhalt + Halle/Leipzig
+NASA_AREA = (50.55, 53.1, 10.5, 13.2)   # lat min/max, lon min/max: Sachsen-Anhalt + Halle/Leipzig + Gera/Zeitz/Altenburg
 _coord_cache = {}
 
 
