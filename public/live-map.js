@@ -1005,6 +1005,16 @@
     // ---------------------------------------------------------
     // Vehicles
     // ---------------------------------------------------------
+    // like the real vehicles' displays: label flips between line number and symbol every 3 s
+    // (one class on the shell, so every marker flips in sync and re-created icons follow along)
+    if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
+        setInterval(() => {
+            if (document.hidden) return;
+            const shell = document.querySelector('.map-shell');
+            if (shell) shell.classList.toggle('mv-alt');
+        }, 3000);
+    }
+
     function makeIcon(v) {
         const group = vehicleGroup(v.type);
         return L.divIcon({
@@ -1012,7 +1022,9 @@
             iconSize: [0, 0],
             html: `<div class="mv mv-${group}${darkText(v.color)}" style="--c:${v.color}">
                       <div class="mv-body"><span class="mv-nose"></span></div>
-                      <div class="mv-label">${escapeHtml(v.short || v.line)}<span class="mv-delay" hidden></span></div>
+                      <div class="mv-label">${group === 'train' || v.type === 'fernbus'
+                          ? escapeHtml(v.short || v.line)
+                          : `<span class="mv-ln">${escapeHtml(v.short || v.line)}</span><i class="mv-sym" aria-hidden="true"></i>`}<span class="mv-delay" hidden></span></div>
                    </div>`,
         });
     }

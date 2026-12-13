@@ -10448,10 +10448,12 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 
 @media (prefers-reduced-motion: reduce) { .dfi-colon, .dfi-row, .dfi-dest.scroll > span, .dfi-row.is-now .dfi-min { animation: none; } }
 .dfi-dest { padding-right: .35em; }
-/* Linienspalte wechselt wie an der echten Tafel zwischen Liniennummer und Symbol (weiß) */
-.dfi-line { position: relative; display: inline-grid; justify-items: start; align-items: center; }
-.dfi-line > * { grid-area: 1 / 1; }
-.dfi-sym { width: 1.05em; height: .93em; background: #fff; visibility: hidden; filter: drop-shadow(0 0 3px rgba(255, 255, 255, .55));
+/* Fahrzeug-Label wechselt wie die Zielanzeige am Fahrzeug zwischen Linie und Symbol (weiß) */
+.mv-label .mv-ln, .mv-label .mv-sym { grid-area: 1 / 1; }
+.mv-label:has(.mv-sym) { display: grid; place-items: center; }
+.mv-label:has(.mv-sym) > .mv-delay { grid-area: 1 / 2; }
+.mv-sym { width: 13px; height: 11.5px; background: #fff; visibility: hidden;
+  filter: drop-shadow(0 0 1px rgba(0, 0, 0, .55));
   -webkit-mask: url('assets/dfi_symbol.png') center / contain no-repeat; mask: url('assets/dfi_symbol.png') center / contain no-repeat; }
-.dfi.dfi-alt .dfi-sym { visibility: visible; }
-.dfi.dfi-alt .dfi-ln { visibility: hidden; }
+.map-shell.mv-alt .mv-sym { visibility: visible; }
+.map-shell.mv-alt .mv-ln { visibility: hidden; }
