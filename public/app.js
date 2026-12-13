@@ -2843,8 +2843,13 @@ document.addEventListener('DOMContentLoaded', () => {
         routeContainer.classList.toggle('track-rail', !isRoadVehicle);
 
         if (isMvbTram) {
-            marker.className = 'vehicle-floating-marker tram-mvb-marker';
-            marker.innerHTML = '<img src="assets/tram_mvb.webp" alt="MVB Straßenbahn" class="vehicle-marker-img">';
+            // which tram type runs on the line: NGT8D on 1, 2, 4, 5, 6, 10 – Flexity on 3, 8, 9 (and otherwise)
+            const tramNo = (lineStr.replace(/^(str(aßenbahn)?|tram)\s*/, '').match(/^\d+/) || [''])[0];
+            const ngt8d = ['1', '2', '4', '5', '6', '10'].includes(tramNo);
+            marker.className = 'vehicle-floating-marker tram-mvb-marker' + (ngt8d ? ' is-ngt8d' : '');
+            marker.innerHTML = ngt8d
+                ? '<img src="assets/tram_ngt8d_v2.webp" alt="MVB NGT8D" class="vehicle-marker-img">'
+                : '<img src="assets/tram_mvb.webp" alt="MVB Flexity" class="vehicle-marker-img">';
             marker.style.fontSize = '';
         } else if (isMvbBus) {
             marker.className = 'vehicle-floating-marker bus-mvb-marker';
