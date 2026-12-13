@@ -5,7 +5,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!img) return;
         const trams = [
             { src: 'assets/tram_mvb.webp', alt: 'MVB Flexity Niederflurbahn' },
-            { src: 'assets/tram_ngt8d.webp', alt: 'MVB NGT8D Niederflurbahn' },
+            { src: 'assets/tram_ngt8d_v2.webp', alt: 'MVB NGT8D Niederflurbahn' },
         ];
         new Image().src = trams[1].src;          // preload, so the swap never flickers
         let i = 0;
