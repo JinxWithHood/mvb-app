@@ -58,6 +58,32 @@
         return { txt: `${r.mins} min`, cls: '' };
     }
 
+    /* nothing coming any more – like the real board at night:
+       "Wir wünschen Ihnen eine GUTE NACHT … ab ca. 04:15 Uhr wieder für Sie da." */
+    const isNight = (d) => d.getHours() >= 20 || d.getHours() < 5;     // the text only appears at night
+
+    function closedText(nextAt, now) {
+        const hm = (d) => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const night = isNight(now);
+        if (nextAt && night) {
+            return `<div class="dfi-msg">Wir wünschen Ihnen eine<br>GUTE NACHT u. sind an dieser<br>Haltestelle ab ca. ${hm(nextAt)} Uhr<br>wieder für Sie da.<br>Ihre MVB.</div>`;
+        }
+        if (night) return '<div class="dfi-msg">Wir wünschen Ihnen eine<br>GUTE NACHT.<br>Ihre MVB.</div>';
+        return '<div class="dfi-empty">Zur Zeit keine Abfahrten</div>';
+    }
+
+    /* earliest real departure (with delay) that still runs – for the "wieder da ab ca." line */
+    function nextDeparture(deps, now) {
+        now = now || new Date();
+        let best = null;
+        (deps || []).forEach(d => {
+            if (d.cancelled && !diverted(d)) return;
+            const r = depMinutes(d, now);
+            if (r && r.at.getTime() > now.getTime() - 60000 && (!best || r.at < best)) best = r.at;
+        });
+        return best;
+    }
+
     function clockText(d) {
         return `${String(d.getHours()).padStart(2, '0')}<i class="dfi-colon">:</i>${String(d.getMinutes()).padStart(2, '0')}`;
     }
@@ -96,7 +122,7 @@
                 </div>`;
             const list = board.querySelector('.dfi-rows');
             const rows = g.deps.slice(0, MAX_ROWS);
-            if (!rows.length) list.innerHTML = '<div class="dfi-empty">Zur Zeit keine Abfahrten</div>';
+            if (!rows.length) list.innerHTML = closedText(opts.nextAt, now);
             rows.forEach((dep, i) => {
                 const w = whenText(dep, nowMode, now);
                 const r = document.createElement('button');
@@ -159,5 +185,5 @@
 
     window.addEventListener('resize', () => { if (last && document.body.contains(last.el)) last.el.querySelectorAll('.dfi').forEach(markOverflow); });
 
-    window.MVBDfi = { render };
+    window.MVBDfi = { render, nextDeparture, isNight };
 })();

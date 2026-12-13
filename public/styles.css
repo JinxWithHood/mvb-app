@@ -10451,3 +10451,6 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 }
 .journey-route.track-road .journey-route-bg-line { opacity: .35; }
 .journey-route.track-road .journey-route-progress { filter: drop-shadow(0 0 3px var(--track-glow, var(--primary))); }
+/* Anzeigetafel: Betriebsruhe-Text ("GUTE NACHT … ab ca. 04:15 Uhr wieder für Sie da") */
+.dfi-msg { padding: 8px 2px 6px; text-align: center; font-size: 1.12rem; line-height: 1.32; }
+.hst-popup .dfi-msg { font-size: .9rem; }

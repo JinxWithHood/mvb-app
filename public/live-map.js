@@ -447,11 +447,11 @@
         return data;
     }
 
-    function renderStopBoard(box, deps, st) {
+    function renderStopBoard(box, deps, st, nextAt) {
         // the stop's LED board(s) – like the DFI at the platform
         if (window.MVBDfi) {
             const list = (Array.isArray(deps) ? deps : []).filter(d => { const t = depEpoch(d); return t != null && t > Date.now() - 60000; });
-            window.MVBDfi.render(box, list, { station: { name: (st && st.name) || '' }, nowMode: true });
+            window.MVBDfi.render(box, list, { station: { name: (st && st.name) || '' }, nowMode: true, nextAt });
             return;
         }
         const now = Date.now();
@@ -473,6 +473,21 @@
         }).join('');
     }
 
+    // next departure further ahead (up to 8 h) – asked at most every 5 min per stop
+    const nextServiceCache = new Map();
+    async function nextServiceAt(station) {
+        const hit = nextServiceCache.get(station.id);
+        if (hit && Date.now() - hit.at < 5 * 60000) return hit.next;
+        let next = null;
+        try {
+            const res = await fetch(`${opts.apiBase}/departures?station_id=${encodeURIComponent(station.id)}&duration=480`);
+            const data = await res.json();
+            if (res.ok) next = window.MVBDfi.nextDeparture(Array.isArray(data) ? data : (data.departures || []));
+        } catch (e) { /* unknown – the board then just says good night */ }
+        nextServiceCache.set(station.id, { at: Date.now(), next });
+        return next;
+    }
+
     function openStopBoard(popup, st) {
         closeStopBoard();
         // always look the nodes up again: never call popup.update() here – Leaflet would rebuild the
@@ -488,7 +503,12 @@
                 if (!res.ok) throw new Error((data && data.error) || `HTTP ${res.status}`);
                 const box = part('.hst-deps');
                 if (!box || !popup.isOpen()) return;
-                renderStopBoard(box, Array.isArray(data) ? data : data.departures, station || st);
+                const deps = Array.isArray(data) ? data : (data.departures || []);
+                // nothing in the next hour (night / service break): look further ahead for "wieder da ab ca. …"
+                let nextAt = null;
+                if (window.MVBDfi && window.MVBDfi.isNight(new Date()) && !window.MVBDfi.nextDeparture(deps)) nextAt = await nextServiceAt(station);
+                if (!popup.isOpen()) return;
+                renderStopBoard(box, deps, station || st, nextAt);
                 const all = part('.hst-all');
                 if (all) all.hidden = false;
                 if (popup._updateLayout) { popup._updateLayout(); popup._updatePosition(); if (!popup._panned && popup._adjustPan) { popup._panned = true; popup._adjustPan(); } }
