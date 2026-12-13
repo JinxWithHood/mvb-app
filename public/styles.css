@@ -10351,59 +10351,6 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 .ssr-star.on .ico { fill: currentColor; }
 .ssr-text .saved-route { white-space: normal; overflow: visible; line-height: 1.25; }
 
-/* -------------------------------------------------------
-   DFI-Anzeigetafel (Abfahrten wie an der Haltestelle)
-   ------------------------------------------------------- */
-
-.dfi-wrap { display: flex; flex-direction: column; gap: 10px; }
-
-/* the device: dark metal bezel around an LED dot-matrix screen */
-.dfi { --led: #ffad1f; --led-dim: rgba(255, 173, 31, .14); --led-glow: rgba(255, 150, 0, .55);
-  position: relative; padding: 10px 10px 0; border-radius: 16px;
-  background: linear-gradient(180deg, #2b2e31, #1a1c1e 60%, #141516); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .12), 0 16px 34px -18px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .25); }
-.dfi-screen { position: relative; overflow: hidden; padding: 10px 14px 12px; border-radius: 8px; background-color: #050505;
-  background-image: radial-gradient(var(--led-dim) .9px, transparent 1.3px); background-size: 4px 4px;
-  box-shadow: inset 0 0 0 1px #000, inset 0 0 24px rgba(0, 0, 0, .9);
-  font-family: 'Doto', 'Courier New', ui-monospace, monospace; font-weight: 900; color: var(--led);
-  text-shadow: 0 0 1px var(--led), 0 0 7px var(--led-glow); letter-spacing: .02em; }
-/* glass reflection */
-.dfi-screen::after { content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(115deg, rgba(255, 255, 255, .06) 0%, rgba(255, 255, 255, 0) 38%); }
-.dfi-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 1.32rem; line-height: 1.15; padding-bottom: 2px; }
-.dfi-stop { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dfi-clock { flex-shrink: 0; font-variant-numeric: tabular-nums; }
-.dfi-colon { font-style: normal; animation: dfiBlink 2s steps(1) infinite; }
-@keyframes dfiBlink { 50% { opacity: .15; } }
-.dfi-cols, .dfi-row { display: grid; grid-template-columns: 3.4em minmax(0, 1fr) 5.4em; align-items: center; column-gap: .6em; }
-.dfi-cols { font-size: .72rem; opacity: .85; padding: 2px 0 4px; }
-.dfi-cols span:last-child, .dfi-min { text-align: right; justify-self: end; }
-.dfi-rows { display: flex; flex-direction: column; }
-.dfi-row { width: 100%; padding: 3px 0; border: 0; background: transparent; color: inherit; font: inherit; text-shadow: inherit; letter-spacing: inherit;
-  text-align: left; cursor: pointer; font-size: 1.32rem; line-height: 1.2; border-radius: 4px; animation: dfiIn .25s steps(3) both; animation-delay: calc(var(--i, 0) * 40ms); }
-@keyframes dfiIn { from { opacity: 0; } }
-.dfi-row:hover, .dfi-row:focus-visible { background: rgba(255, 173, 31, .08); outline: none; }
-.dfi-row:focus-visible { box-shadow: 0 0 0 2px rgba(255, 173, 31, .6); }
-.dfi-line { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.dfi-dest { min-width: 0; overflow: hidden; white-space: nowrap; }
-.dfi-dest > span { display: inline-block; }
-.dfi-dest.scroll > span { animation: dfiScroll 9s ease-in-out infinite; }
-@keyframes dfiScroll { 0%, 18% { transform: translateX(0); } 55%, 75% { transform: translateX(var(--over)); } 100% { transform: translateX(0); } }
-.dfi-min { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.dfi-min b { font-weight: inherit; }
-.dfi-min sup { font-size: .7em; }
-.dfi-row.is-now .dfi-min b { animation: dfiBlink 1.2s steps(1) infinite; }
-.dfi-row.is-out .dfi-dest > span { text-decoration: line-through; text-decoration-thickness: 2px; opacity: .8; }
-.dfi-row.is-out .dfi-min { color: #ff4d3d; text-shadow: 0 0 1px #ff4d3d, 0 0 7px rgba(255, 60, 40, .55); }
-.dfi-empty { padding: 14px 0 6px; font-size: 1.1rem; text-align: center; }
-@media (max-width: 480px) {
-  .dfi { padding: 7px 7px 0; border-radius: 13px; }
-  .dfi-screen { padding: 8px 10px 10px; }
-  .dfi-head, .dfi-row { font-size: 1.08rem; }
-  .dfi-cols, .dfi-row { grid-template-columns: 2.9em minmax(0, 1fr) 4.9em; }
-}
-@media (prefers-reduced-motion: reduce) { .dfi-colon, .dfi-row, .dfi-dest.scroll > span, .dfi-row.is-now .dfi-min b { animation: none; } }
-.dfi { padding: 10px; }
-@media (max-width: 480px) { .dfi { padding: 7px; } }
 /* the loading veil over the map is only a hint – taps go through to the map */
 .map-loading { pointer-events: none; }
 /* Optionen + Gespeichert teilen sich eine Zeile (weniger voll auf dem Handy) */
@@ -10416,25 +10363,7 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
     position: absolute; top: -7px; right: -5px; box-shadow: 0 0 0 2px var(--card-solid); }
 }
 
-/* DFI-Tafel im Haltestellen-Popup der Live-Karte */
-.dfi-wrap { display: flex; flex-direction: column; gap: 8px; }
-.hst-popup .hst-deps { margin-top: 8px; }
-.hst-popup .dfi { padding: 6px; border-radius: 11px; }
-.hst-popup .dfi-screen { padding: 7px 9px 9px; border-radius: 6px; }
-.hst-popup .dfi-head { font-size: .98rem; }
-.hst-popup .dfi-row { font-size: .98rem; padding: 2px 0; }
-.hst-popup .dfi-cols { font-size: .62rem; }
-.hst-popup .dfi-cols, .hst-popup .dfi-row { grid-template-columns: 2.6em minmax(0, 1fr) 4.4em; column-gap: .5em; }
-.hst-popup .dfi-empty { font-size: .9rem; padding: 8px 0 2px; }
-.dfi-row.static { cursor: default; }
-.dfi-row.static:hover { background: transparent; }
 .hst-popup .leaflet-popup-content { max-height: min(62vh, 520px); overflow-y: auto; overscroll-behavior: contain; }
-/* column titles sit exactly over their columns (grid in the row's font size, small text inside) */
-.dfi-cols { font-size: 1.32rem; padding: 0 0 2px; }
-.dfi-cols span { font-size: .55em; }
-@media (max-width: 480px) { .dfi-cols { font-size: 1.08rem; } }
-.hst-popup .dfi-cols { font-size: .98rem; }
-.hst-popup .dfi-cols span { font-size: .62em; }
 
 /* Linienverlauf: gefahrene Strecke kräftig in Linienfarbe, die restliche Strecke blass grau */
 .journey-route.track-rail .journey-route-bg-line { background: #8d969e !important; opacity: .3; }
@@ -10451,6 +10380,71 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 }
 .journey-route.track-road .journey-route-bg-line { opacity: .35; }
 .journey-route.track-road .journey-route-progress { filter: drop-shadow(0 0 3px var(--track-glow, var(--primary))); }
-/* Anzeigetafel: Betriebsruhe-Text ("GUTE NACHT … ab ca. 04:15 Uhr wieder für Sie da") */
-.dfi-msg { padding: 8px 2px 6px; text-align: center; font-size: 1.12rem; line-height: 1.32; }
-.hst-popup .dfi-msg { font-size: .9rem; }
+
+/* -------------------------------------------------------
+   DFI-Anzeigetafel (Live-Karte, Haltestellen-Popup)
+   wie die MVB-Tafel: dunkles Gehäuse, weiß bedruckter Kopf,
+   bernsteinfarbene LED-Punktmatrix mit leichtem Glühen
+   ------------------------------------------------------- */
+.hst-popup .hst-deps { margin-top: 8px; }
+.dfi-wrap { display: flex; flex-direction: column; gap: 10px; }
+.dfi { --led: #ffa81c; --led-hot: #ffd27a; --led-off: rgba(255, 168, 28, .07); --fs: 1.06rem;
+  position: relative; padding: 7px 7px 5px; border-radius: 10px;
+  background: linear-gradient(180deg, #3a3d40 0%, #232527 9%, #1b1c1e 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .16), inset 0 -1px 0 rgba(0, 0, 0, .6), 0 10px 22px -12px rgba(0, 0, 0, .8), 0 1px 3px rgba(0, 0, 0, .35); }
+/* the glass with the matrix behind it */
+.dfi-screen { position: relative; overflow: hidden; padding: 6px 10px 9px; border-radius: 4px; background: #070707;
+  box-shadow: inset 0 0 0 1px #000, inset 0 2px 10px rgba(0, 0, 0, .9); }
+.dfi-screen::before { content: ''; position: absolute; inset: 0; pointer-events: none;      /* the unlit LEDs */
+  background-image: radial-gradient(circle, var(--led-off) 0 .75px, transparent 1.05px); background-size: 3px 3px; }
+.dfi-screen::after { content: ''; position: absolute; inset: 0; pointer-events: none;       /* glass reflection */
+  background: linear-gradient(160deg, rgba(255, 255, 255, .07) 0%, rgba(255, 255, 255, 0) 32%); }
+
+/* head: printed white label like on the real board, clock in LEDs */
+.dfi-head { position: relative; display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.dfi-stop { min-width: 0; padding-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 700 1rem/1.15 var(--font-family); letter-spacing: .01em; color: #ecedee; text-shadow: none; }
+.dfi-clock { flex-shrink: 0; font-family: 'Doto', 'Courier New', ui-monospace, monospace; font-weight: 900; font-size: 1.15rem; line-height: 1;
+  color: var(--led); font-variant-numeric: tabular-nums; text-shadow: 0 0 1px var(--led-hot), 0 0 8px rgba(255, 150, 0, .6); }
+.dfi-colon { font-style: normal; animation: dfiBlink 2s steps(1) infinite; }
+@keyframes dfiBlink { 50% { opacity: .15; } }
+
+/* column titles: small printed labels, exactly over their columns */
+.dfi-cols, .dfi-row { display: grid; grid-template-columns: 2.5em minmax(0, 1fr) auto; align-items: center; column-gap: .55em; font-size: var(--fs); }
+.dfi-cols { position: relative; margin: 1px 0 3px; }
+.dfi-cols span { font: 600 .56em/1.2 var(--font-family); color: #b9bcc0; letter-spacing: .02em; text-shadow: none; }
+.dfi-cols span:last-child { text-align: right; }
+
+/* the LED rows */
+.dfi-rows { position: relative; display: flex; flex-direction: column; }
+.dfi-row { width: 100%; padding: 1px 0; border: 0; border-radius: 3px; background: transparent; text-align: left; cursor: pointer;
+  font-family: 'Doto', 'Courier New', ui-monospace, monospace; font-weight: 900; line-height: 1.22; letter-spacing: .015em; color: var(--led);
+  text-shadow: 0 0 1px var(--led-hot), 0 0 7px rgba(255, 150, 0, .5); animation: dfiIn .3s steps(3) both; animation-delay: calc(var(--i, 0) * 45ms); }
+@keyframes dfiIn { from { opacity: 0; } }
+.dfi-row:hover, .dfi-row:focus-visible { background: rgba(255, 168, 28, .07); outline: none; }
+.dfi-row:focus-visible { box-shadow: 0 0 0 2px rgba(255, 168, 28, .55); }
+.dfi-row.static { cursor: default; }
+.dfi-row.static:hover { background: transparent; }
+.dfi-line { white-space: nowrap; }
+.dfi-dest { min-width: 0; overflow: hidden; white-space: nowrap; }
+.dfi-dest > span { display: inline-block; }
+.dfi-dest.scroll > span { animation: dfiScroll 9s ease-in-out infinite; }
+@keyframes dfiScroll { 0%, 18% { transform: translateX(0); } 55%, 75% { transform: translateX(var(--over)); } 100% { transform: translateX(0); } }
+.dfi-min { justify-self: end; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; min-width: 3.6em; }
+.dfi-row.is-now .dfi-min { animation: dfiBlink 1.2s steps(1) infinite; }
+/* rows separated by a hair of unlit matrix, like the line gaps on the board */
+.dfi-row + .dfi-row { margin-top: 1px; }
+
+/* messages (night, nothing running) */
+.dfi-msg { padding: 6px 2px 3px; text-align: center; font-family: 'Doto', 'Courier New', ui-monospace, monospace; font-weight: 900;
+  font-size: calc(var(--fs) * .86); line-height: 1.3; color: var(--led); text-shadow: 0 0 1px var(--led-hot), 0 0 7px rgba(255, 150, 0, .5); }
+.dfi-empty { padding: 10px 0 4px; text-align: center; font-family: 'Doto', 'Courier New', ui-monospace, monospace; font-weight: 900; color: var(--led);
+  text-shadow: 0 0 1px var(--led-hot), 0 0 7px rgba(255, 150, 0, .5); font-size: calc(var(--fs) * .9); }
+
+/* lower edge of the housing: maker plate + green status LED */
+.dfi::after { content: ''; display: block; height: 9px; margin: 4px 3px 0;
+  background: radial-gradient(circle at calc(100% - 4px) 50%, #3ddc84 0 2.2px, rgba(61, 220, 132, .35) 3px, transparent 5px),
+              linear-gradient(90deg, rgba(255, 255, 255, .14) 0 22px, transparent 22px) left 1px center / 26px 2px no-repeat; }
+
+@media (prefers-reduced-motion: reduce) { .dfi-colon, .dfi-row, .dfi-dest.scroll > span, .dfi-row.is-now .dfi-min { animation: none; } }
+.dfi-dest { padding-right: .35em; }
