@@ -1005,7 +1005,7 @@
     // ---------------------------------------------------------
     // Vehicles
     // ---------------------------------------------------------
-    // like the real vehicles' displays: label flips between line number and symbol every 3 s
+    // like the real night-line vehicles' displays (N1–N9 only): label flips between line number and symbol every 3 s
     // (one class on the shell, so every marker flips in sync and re-created icons follow along)
     if (!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) {
         setInterval(() => {
@@ -1022,7 +1022,7 @@
             iconSize: [0, 0],
             html: `<div class="mv mv-${group}${darkText(v.color)}" style="--c:${v.color}">
                       <div class="mv-body"><span class="mv-nose"></span></div>
-                      <div class="mv-label">${group === 'train' || v.type === 'fernbus'
+                      <div class="mv-label">${group === 'train' || v.type === 'fernbus' || !/^N[1-9]$/i.test(String(v.short || v.line || '').replace(/^(Str|Tram|Bus)\s*/i, ''))
                           ? escapeHtml(v.short || v.line)
                           : `<span class="mv-ln">${escapeHtml(v.short || v.line)}</span><i class="mv-sym" aria-hidden="true"></i>`}<span class="mv-delay" hidden></span></div>
                    </div>`,
