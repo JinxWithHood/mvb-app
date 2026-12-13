@@ -10435,3 +10435,54 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 @media (max-width: 480px) { .dfi-cols { font-size: 1.08rem; } }
 .hst-popup .dfi-cols { font-size: .98rem; }
 .hst-popup .dfi-cols span { font-size: .62em; }
+
+/* -------------------------------------------------------
+   Linienverlauf: genau sehen, wie weit die Bahn ist
+   ------------------------------------------------------- */
+.trip-progress { --tp-color: var(--primary); display: flex; flex-direction: column; gap: 9px; margin: 4px 0 14px; padding: 13px 14px 12px;
+  border-radius: 16px; border: 1.5px solid color-mix(in srgb, var(--tp-color) 35%, var(--card-border));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tp-color) 10%, var(--card-solid)), var(--card-solid) 70%); }
+.tp-status { display: flex; align-items: center; gap: 9px; font-size: .92rem; color: var(--text-primary); line-height: 1.3; }
+.tp-status b { font-weight: 850; }
+.tp-arrow { color: var(--tp-color); font-weight: 900; }
+.tp-live { width: 10px; height: 10px; flex-shrink: 0; border-radius: 50%; background: var(--tp-color); box-shadow: 0 0 0 0 color-mix(in srgb, var(--tp-color) 60%, transparent);
+  animation: tpPulse 1.8s ease-out infinite; }
+.trip-progress.is-done .tp-live, .trip-progress.is-waiting .tp-live { animation: none; opacity: .5; }
+@keyframes tpPulse { 70% { box-shadow: 0 0 0 9px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
+.tp-bar { position: relative; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--text-muted) 20%, transparent); margin: 6px 6px 2px; }
+.tp-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: inherit; background: var(--tp-color); transition: width .6s linear;
+  box-shadow: 0 0 10px color-mix(in srgb, var(--tp-color) 55%, transparent); }
+.tp-ticks i { position: absolute; top: 50%; width: 4px; height: 4px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--card-solid); opacity: .9; }
+.tp-ticks i.end { width: 6px; height: 6px; }
+.tp-vehicle { position: absolute; top: 50%; width: 20px; height: 20px; border-radius: 50%; transform: translate(-50%, -50%); transition: left .6s linear;
+  background: var(--card-solid); border: 4px solid var(--tp-color); box-shadow: 0 2px 8px rgba(0, 0, 0, .3); }
+.trip-progress.is-done .tp-vehicle { border-color: var(--success, #16a34a); }
+.tp-meta { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 650; color: var(--text-secondary); }
+.tp-meta .tp-pct { font-size: 1.05rem; font-weight: 900; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.tp-meta .tp-left { text-align: right; }
+.tp-next { display: flex; flex-direction: column; gap: 6px; padding-top: 9px; border-top: 1px dashed var(--card-border); }
+.tp-next[hidden] { display: none; }
+.tp-next-row { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--text-secondary); }
+.tp-next-row b { color: var(--text-primary); font-weight: 850; }
+.tp-next-eta { font-weight: 900; color: var(--tp-color); white-space: nowrap; }
+.tp-seg { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--text-muted) 18%, transparent); overflow: hidden; }
+.tp-seg i { display: block; height: 100%; width: 0; background: var(--tp-color); border-radius: inherit; transition: width .6s linear; }
+.tp-note { font-size: 11.5px; font-weight: 650; color: var(--warning, #d97706); }
+.tp-note[hidden] { display: none; }
+
+/* exact front of the vehicle on the track */
+.vehicle-now-pin { --tp-color: var(--primary); position: absolute; z-index: 16; width: 14px; height: 14px; border-radius: 50%; pointer-events: none;
+  transform: translate(-50%, -50%); background: #fff; border: 3px solid var(--tp-color);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tp-color) 30%, transparent), 0 2px 6px rgba(0, 0, 0, .35); transition: top .3s linear, left .3s linear; }
+.vehicle-now-pin::after { content: ''; position: absolute; inset: -8px; border-radius: 50%; border: 2px solid var(--tp-color); opacity: 0; animation: pinRing 1.8s ease-out infinite; }
+.vehicle-now-pin[hidden] { display: none; }
+@keyframes pinRing { 0% { transform: scale(.5); opacity: .8; } 100% { transform: scale(1.6); opacity: 0; } }
+/* stop rows: done / here / next */
+.journey-stop.is-passed .stop-name { color: var(--text-muted); }
+.journey-stop.is-passed .stop-name::after { content: ' ✓'; color: var(--success, #16a34a); font-weight: 900; }
+.journey-stop.is-here .stop-name, .journey-stop.is-next .stop-name { font-weight: 850; color: var(--text-primary); }
+.stop-eta { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 999px; vertical-align: 1px;
+  font-size: 11px; font-weight: 850; background: color-mix(in srgb, var(--primary) 14%, transparent); color: var(--primary); }
+.journey-stop.is-here .stop-name::after { content: 'hält hier'; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 850;
+  background: var(--primary); color: var(--on-primary); vertical-align: 1px; }
+@media (prefers-reduced-motion: reduce) { .tp-live, .vehicle-now-pin::after { animation: none; } }

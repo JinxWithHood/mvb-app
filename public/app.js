@@ -2811,6 +2811,46 @@ document.addEventListener('DOMContentLoaded', () => {
             routeContainer.appendChild(marker);
         }
 
+        // ---- exactly how far the vehicle is: progress card above the timeline + a pin on the track
+        let pin = routeContainer.querySelector('.vehicle-now-pin');
+        if (!pin) {
+            pin = document.createElement('div');
+            pin.className = 'vehicle-now-pin';
+            pin.setAttribute('aria-hidden', 'true');
+            routeContainer.appendChild(pin);
+        }
+        let card = routeContainer.previousElementSibling;
+        if (!card || !card.classList.contains('trip-progress')) {
+            card = document.createElement('div');
+            card.className = 'trip-progress';
+            card.setAttribute('role', 'status');
+            card.innerHTML = `
+                <div class="tp-status"><span class="tp-live" aria-hidden="true"></span><span class="tp-status-text"></span></div>
+                <div class="tp-bar" aria-hidden="true"><div class="tp-fill"></div><div class="tp-ticks"></div><div class="tp-vehicle"></div></div>
+                <div class="tp-meta"><span class="tp-done"></span><strong class="tp-pct"></strong><span class="tp-left"></span></div>
+                <div class="tp-next" hidden><div class="tp-next-row"><span class="tp-next-text"></span><span class="tp-next-eta"></span></div><div class="tp-seg"><i></i></div></div>
+                <div class="tp-note" hidden></div>`;
+            if (routeContainer.parentNode) {
+                routeContainer.parentNode.querySelectorAll(':scope > .trip-progress').forEach(old => old.remove());
+                routeContainer.parentNode.insertBefore(card, routeContainer);
+            }
+        }
+        const tpColor = (stopDoms[0] && stopDoms[0].style.getPropertyValue('--timeline-color').trim()) || data.lineColor || getLineColor(data.line) || 'var(--primary)';
+        card.style.setProperty('--tp-color', tpColor);
+        pin.style.setProperty('--tp-color', tpColor);
+        const t0 = stopTimes[0], tEnd = stopTimes[stopTimes.length - 1];
+        card.querySelector('.tp-ticks').innerHTML = stopTimes.map((t, i) => {
+            const pct = tEnd > t0 ? ((t - t0) / (tEnd - t0)) * 100 : 0;
+            return `<i style="left:${pct.toFixed(2)}%"${i === 0 || i === stopTimes.length - 1 ? ' class="end"' : ''}></i>`;
+        }).join('');
+        const hasRt = data.stops.some(st => st.delay !== null && st.delay !== undefined);
+        const note = card.querySelector('.tp-note');
+        note.hidden = hasRt;
+        note.textContent = hasRt ? '' : 'Ohne Echtzeit – Position nach Fahrplan berechnet';
+        const shortName = (n) => String(n || '').replace(/^Magdeburg,\s*/, '');
+        const minTxt = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m < 1 ? 'unter 1 Min' : (m < 60 ? `${m} Min` : `${Math.floor(m / 60)} Std ${m % 60} Min`); };
+        let lastCardKey = '';
+
         const opStr = (data.operator || '').toLowerCase();
         const lineStr = (data.line || '').toLowerCase();
         const isHsb = (data.operator === 'HSB' || type === 'hsb' || lineStr.includes('hsb') || lineStr.includes('brocken') || opStr.includes('harzer'));
@@ -2911,6 +2951,56 @@ document.addEventListener('DOMContentLoaded', () => {
                 }
             }
 
+            // ---- progress card + pin
+            const total = Math.max(1, tEnd - t0);
+            const frac = Math.min(1, Math.max(0, (nowMs - t0) / total));
+            const lastI = stopTimes.length - 1;
+            const atStop = activeStopIdx >= 0 && nowMs >= stopTimes[activeStopIdx] && nowMs - stopTimes[activeStopIdx] < 30000;
+            const nextIdx = nowMs < t0 ? 0 : (nowMs >= tEnd ? -1 : Math.min(lastI, activeStopIdx + 1));
+            const passedCount = stopTimes.filter(t => t <= nowMs).length;
+            let status;
+            if (nowMs < t0) status = `Noch nicht losgefahren · Abfahrt in ${minTxt(t0 - nowMs)}`;
+            else if (nowMs >= tEnd) status = `<b>Angekommen</b> in ${escapeHtml(shortName(data.stops[lastI].name))}`;
+            else if (atStop) status = `<b>Hält gerade</b> an ${escapeHtml(shortName(data.stops[activeStopIdx].name))}`;
+            else status = `<b>Unterwegs</b> ${escapeHtml(shortName(data.stops[activeStopIdx].name))} <span class="tp-arrow">→</span> ${escapeHtml(shortName(data.stops[activeStopIdx + 1].name))}`;
+            const pctTxt = `${Math.round(frac * 100)} %`;
+            const cardKey = [status, pctTxt, passedCount, Math.round((tEnd - nowMs) / 60000), nextIdx, nextIdx >= 0 ? Math.round((stopTimes[nextIdx] - nowMs) / 60000) : ''].join('|');
+            card.querySelector('.tp-fill').style.width = `${(frac * 100).toFixed(2)}%`;
+            card.querySelector('.tp-vehicle').style.left = `${(frac * 100).toFixed(2)}%`;
+            card.classList.toggle('is-done', nowMs >= tEnd);
+            card.classList.toggle('is-waiting', nowMs < t0);
+            if (cardKey !== lastCardKey) {
+                lastCardKey = cardKey;
+                card.querySelector('.tp-status-text').innerHTML = status;
+                card.querySelector('.tp-pct').textContent = pctTxt;
+                card.querySelector('.tp-done').textContent = `${passedCount} von ${stopTimes.length} Halten`;
+                card.querySelector('.tp-left').textContent = nowMs >= tEnd ? 'Fahrt beendet' : `noch ${minTxt(tEnd - nowMs)} bis ${shortName(data.stops[lastI].name)}`;
+                const nx = card.querySelector('.tp-next');
+                nx.hidden = nextIdx < 0;
+                if (nextIdx >= 0) {
+                    const eta = stopTimes[nextIdx] - nowMs;
+                    nx.querySelector('.tp-next-text').innerHTML = `Nächster Halt <b>${escapeHtml(shortName(data.stops[nextIdx].name))}</b>`;
+                    nx.querySelector('.tp-next-eta').textContent = eta <= 30000 ? 'jetzt' : `in ${minTxt(eta)}`;
+                }
+                card.setAttribute('aria-label', `${card.querySelector('.tp-status-text').textContent}, ${pctTxt} der Fahrt geschafft`);
+            }
+            const seg = card.querySelector('.tp-seg i');
+            if (seg) seg.style.width = `${nowMs < t0 || nowMs >= tEnd || atStop ? (nowMs >= tEnd ? 100 : 0) : (interpolationFraction * 100).toFixed(1)}%`;
+            // stop rows: passed / next with ETA
+            stopDoms.forEach((sDom, idx) => {
+                sDom.classList.toggle('is-passed', stopTimes[idx] <= nowMs && !(atStop && idx === activeStopIdx));
+                sDom.classList.toggle('is-here', atStop && idx === activeStopIdx);
+                const isNext = idx === nextIdx && !atStop;
+                sDom.classList.toggle('is-next', isNext);
+                let eta = sDom.querySelector('.stop-eta');
+                if (isNext) {
+                    if (!eta) { eta = document.createElement('span'); eta.className = 'stop-eta'; const nm = sDom.querySelector('.stop-name'); if (nm) nm.appendChild(eta); }
+                    const ms = stopTimes[idx] - nowMs;
+                    const txt = ms <= 30000 ? 'jetzt' : `in ${minTxt(ms)}`;
+                    if (eta.textContent !== txt) eta.textContent = txt;
+                } else if (eta) eta.remove();
+            });
+
             // Update dot visual classes dynamically
             stopDoms.forEach((sDom, idx) => {
                 const dotEl = sDom.querySelector('.stop-dot');
@@ -2949,6 +3039,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             marker.style.left = targetLeft + 'px';
+            // exact position of the vehicle's front on the track
+            pin.style.left = targetLeft + 'px';
+            pin.style.top = targetTop + 'px';
+            pin.hidden = nowMs >= tEnd || nowMs < t0;
 
             const dotFirst = stopDoms[0].querySelector('.stop-dot');
             const coordsFirst = getRelativeOffset(dotFirst, routeContainer);
