@@ -88,9 +88,22 @@
         return `${String(d.getHours()).padStart(2, '0')}<i class="dfi-colon">:</i>${String(d.getMinutes()).padStart(2, '0')}`;
     }
 
+    // all boards flip together every 3 s between line number and symbol (survives re-renders)
+    let altOn = false, altTimer = null;
+    function startAlt() {
+        if (altTimer || (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches)) return;
+        altTimer = setInterval(() => {
+            const boards = document.querySelectorAll('.dfi');
+            if (!boards.length) { clearInterval(altTimer); altTimer = null; altOn = false; return; }
+            altOn = !altOn;
+            boards.forEach(b => b.classList.toggle('dfi-alt', altOn));
+        }, 3000);
+    }
+
     function render(el, deps, opts) {
         opts = opts || {};
         last = { el, deps, opts };
+        startAlt();
         const now = new Date();
         const nowMode = opts.nowMode !== false;
         const station = String((opts.station && opts.station.name) || '').replace(/^Magdeburg,\s*/, '');
@@ -108,7 +121,7 @@
             const train = g.deps.length && g.deps.every(d => ['regional', 'express', 'sbahn', 'hsb'].includes(d.type));
             const platLabel = g.p ? `${train ? 'Gl.' : 'Bstg.'} ${g.p}` : '';
             const board = document.createElement('div');
-            board.className = 'dfi';
+            board.className = altOn ? 'dfi dfi-alt' : 'dfi';
             board.setAttribute('role', 'table');
             board.setAttribute('aria-label', `Anzeigetafel ${station}${platLabel ? ' ' + platLabel : ''}`);
             board.innerHTML = `
@@ -140,7 +153,8 @@
                 r.setAttribute('aria-label', parts.join(', ') + '. Live-Verlauf öffnen');
                 r.title = `Planmäßig ${dep.time}${dep.delay ? ` · ${dep.delay > 0 ? '+' : ''}${dep.delay} Min` : ''} – tippen für den Live-Verlauf`;
                 r.dataset.idx = String(deps.indexOf(dep));
-                r.innerHTML = `<span class="dfi-line">${esc(lineText(dep))}</span>`
+                // like the real board: the line column alternates between the line number and the symbol
+                r.innerHTML = `<span class="dfi-line"><span class="dfi-ln">${esc(lineText(dep))}</span><i class="dfi-sym" aria-hidden="true"></i></span>`
                     + `<span class="dfi-dest"><span>${esc(destText(dep))}</span></span>`
                     + `<span class="dfi-min">${esc(w.txt)}</span>`;
                 if (opts.onSelect) r.addEventListener('click', () => opts.onSelect(dep));

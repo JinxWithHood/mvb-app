@@ -31,6 +31,7 @@ const CORE_URLS = [
   '/assets/badge-72.png',
   '/assets/tram_mvb.webp',
   '/assets/tram_ngt8d_v2.webp',
+  '/assets/dfi_symbol.png',
   '/assets/background_magdeburg.webp'
 ];
 

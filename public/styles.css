@@ -10448,3 +10448,10 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 
 @media (prefers-reduced-motion: reduce) { .dfi-colon, .dfi-row, .dfi-dest.scroll > span, .dfi-row.is-now .dfi-min { animation: none; } }
 .dfi-dest { padding-right: .35em; }
+/* Linienspalte wechselt wie an der echten Tafel zwischen Liniennummer und Symbol (weiß) */
+.dfi-line { position: relative; display: inline-grid; justify-items: start; align-items: center; }
+.dfi-line > * { grid-area: 1 / 1; }
+.dfi-sym { width: 1.05em; height: .93em; background: #fff; visibility: hidden; filter: drop-shadow(0 0 3px rgba(255, 255, 255, .55));
+  -webkit-mask: url('assets/dfi_symbol.png') center / contain no-repeat; mask: url('assets/dfi_symbol.png') center / contain no-repeat; }
+.dfi.dfi-alt .dfi-sym { visibility: visible; }
+.dfi.dfi-alt .dfi-ln { visibility: hidden; }
