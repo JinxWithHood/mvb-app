@@ -1,4 +1,23 @@
 document.addEventListener('DOMContentLoaded', () => {
+    // Platzhalter "Live-Verlauf & Position": Flexity und NGT8D fahren abwechselnd durch
+    (function alternatePlaceholderTram() {
+        const img = document.querySelector('.placeholder-tram-img');
+        if (!img) return;
+        const trams = [
+            { src: 'assets/tram_mvb.webp', alt: 'MVB Flexity Niederflurbahn' },
+            { src: 'assets/tram_ngt8d.webp', alt: 'MVB NGT8D Niederflurbahn' },
+        ];
+        new Image().src = trams[1].src;          // preload, so the swap never flickers
+        let i = 0;
+        // the swap happens between two passes, when the tram is outside the visible rail
+        img.addEventListener('animationiteration', () => {
+            i = (i + 1) % trams.length;
+            img.src = trams[i].src;
+            img.alt = trams[i].alt;
+            img.classList.toggle('is-ngt8d', i === 1);
+        });
+    })();
+
     // -----------------------------------------------------------------------
     // Constants & Configuration
     // -----------------------------------------------------------------------
