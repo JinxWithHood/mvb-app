@@ -10435,3 +10435,19 @@ html[data-boot="wings"] .ba-feather:nth-of-type(8) { animation-duration: 10s; }
 @media (max-width: 480px) { .dfi-cols { font-size: 1.08rem; } }
 .hst-popup .dfi-cols { font-size: .98rem; }
 .hst-popup .dfi-cols span { font-size: .62em; }
+
+/* Linienverlauf: gefahrene Strecke kräftig in Linienfarbe, die restliche Strecke blass grau */
+.journey-route.track-rail .journey-route-bg-line { background: #8d969e !important; opacity: .3; }
+.theme-dark .journey-route.track-rail .journey-route-bg-line,
+.theme-jinx .journey-route.track-rail .journey-route-bg-line { background: #c3cbd3 !important; opacity: .22; }
+.journey-route.track-rail .journey-route-progress {
+  -webkit-mask-image:
+    linear-gradient(90deg, transparent 2px, #000 2px 6px, transparent 6px 14px, #000 14px 18px, transparent 18px),
+    repeating-linear-gradient(180deg, #000 0 4px, transparent 4px 10px);
+  mask-image:
+    linear-gradient(90deg, transparent 2px, #000 2px 6px, transparent 6px 14px, #000 14px 18px, transparent 18px),
+    repeating-linear-gradient(180deg, #000 0 4px, transparent 4px 10px);
+  filter: drop-shadow(0 0 3px var(--track-glow, var(--primary)));
+}
+.journey-route.track-road .journey-route-bg-line { opacity: .35; }
+.journey-route.track-road .journey-route-progress { filter: drop-shadow(0 0 3px var(--track-glow, var(--primary))); }
