@@ -3026,8 +3026,15 @@ def get_radar():
             elif vtype == 'fernbus':
                 color = '#5f9e1f'
 
+            # run by the MVB? (the statistics only count MVB trams/buses; regional buses like 613/720 don't)
+            stop_names = [loc_l[st['locX']].get('name', '') for st in (jny.get('stopL') or [])
+                          if isinstance(st.get('locX'), int) and st['locX'] < len(loc_l)]
+            is_mvb = _is_mvb_line(vtype, short, operator, (trip_origin, next_stop, *stop_names[-1:], *stop_names[:1]))
+
             vehicles.append({
                 'id': jny.get('jid'),
+                'mvb': is_mvb,
+                'operator': _short_operator(operator) if operator else ('MVB' if is_mvb else None),
                 'line': name,
                 'short': short,
                 'type': 'sev' if vtype == 'sev' else vtype,

@@ -9,6 +9,7 @@ Gespeichert wird je Monat ein Dokument (Upstash-Schlüssel ``stats:YYYY-MM``), a
 wird ein Jahr. Dieses Modul rechnet nur; Laden/Speichern bekommt es von außen.
 """
 import datetime
+import re
 import threading
 import time
 
@@ -40,6 +41,20 @@ def line_key(v):
     if not short:
         return None
     return f"{'tram' if vt == 'tram' else 'bus'}:{short}"
+
+
+def mvb_line(key, short=None):
+    """Only MVB trams and buses count. Used for data collected before the radar said who runs a
+    vehicle: trams in Magdeburg are always MVB, MVB buses have at most 2 digits (N-lines too);
+    regional buses (613, 720 …) are not."""
+    typ, _, lab = str(key or '').partition(':')
+    lab = str(short or lab or '').strip()
+    if typ == 'tram':
+        return True
+    if re.match(r'^\s*SEV\b', lab, re.I):
+        return True
+    digits = re.sub(r'\D', '', lab)
+    return bool(digits) and len(digits) <= 2 and not re.match(r'^\s*[A-Za-z]{2,}', lab)
 
 
 class Stats:
@@ -110,6 +125,8 @@ class Stats:
                 jid, key = v.get('id'), line_key(v)
                 if not jid or not key:
                     continue
+                if v.get('mvb') is False or ('mvb' not in v and not mvb_line(key, v.get('short'))):
+                    continue                            # only MVB trams/buses count
                 seen.add(jid)
                 stop = v.get('nextStop') or ''
                 delay = v.get('delay')
@@ -186,6 +203,8 @@ class Stats:
             day = (doc or {}).get('days', {}).get(d.strftime('%d')) or {}
             day_hist = _empty_hist()
             for key, ln in (day.get('lines') or {}).items():
+                if not mvb_line(key, ln.get('s')):     # older data still holds regional buses
+                    continue
                 acc = lines.get(key)
                 if acc is None:
                     acc = lines[key] = {'key': key, 'short': ln.get('s'), 'type': ln.get('t'), 'color': ln.get('c'), 'h': _empty_hist()}

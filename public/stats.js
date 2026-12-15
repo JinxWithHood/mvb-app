@@ -25,7 +25,7 @@
           <header class="st-head">
             <h2 id="statsTitle">Pünktlichkeit der Linien</h2>
             <details class="st-how"><summary>Wie wird gemessen?</summary>
-              <p>Gemessen an jedem Halt: pünktlich ±2 Min · leicht verspätet +3/+4 · verspätet ab +5 · zu früh ab 3 Min vor Plan.
+              <p>Gezählt werden nur Straßenbahnen und Busse der MVB. Gemessen an jedem Halt: pünktlich ±2 Min · leicht verspätet +3/+4 · verspätet ab +5 · zu früh ab 3 Min vor Plan.
               Ausfall / keine Wertung = ohne Echtzeit, zählt nicht zur Pünktlichkeit.</p></details>
           </header>
           <div class="st-controls">
