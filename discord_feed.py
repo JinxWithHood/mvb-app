@@ -44,7 +44,7 @@ def _norm_desc(t):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'served', 'skipped', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -208,6 +208,15 @@ def _line_text(keys, meta):
     return ' · '.join(out)
 
 
+def _stop_text(by_line, meta):
+    rows = []
+    for k, stops in (by_line or {}).items():
+        names = ' · '.join(re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', str(s[0]), flags=re.I) for s in stops)
+        short = (meta.get(k) or {}).get('short') or k.partition(':')[2]
+        rows.append(f"**{short}:** {names}" if len(by_line) > 1 else names)
+    return _clip('\n'.join(rows), 1000)
+
+
 def _clip(t, n):
     t = (t or '').strip()
     return t if len(t) <= n else t[:n - 1].rsplit(' ', 1)[0] + ' …'
@@ -243,6 +252,10 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     fields.append({'name': 'Art', 'value': KIND_LABEL.get(it.get('kind') or 'other', 'Störung'), 'inline': True})
     if it.get('time') and it.get('time') != 'Aktuell':
         fields.append({'name': 'Gemeldet', 'value': str(it.get('time'))[:60], 'inline': True})
+    if it.get('served'):
+        fields.append({'name': '🟢 Wird auf der Umleitung angefahren', 'value': _stop_text(it['served'], meta), 'inline': False})
+    if it.get('skipped'):
+        fields.append({'name': '🔴 Wird gerade nicht angefahren', 'value': _stop_text(it['skipped'], meta), 'inline': False})
     emb = {'title': _clip(head + title, 256), 'description': _clip(it.get('desc') or '', 1800) or None,
            'color': BLUE if kind == 'update' else (RED if crit else AMBER), 'fields': fields,
            'image': {'url': f'attachment://{image_name}'}, 'footer': footer, 'timestamp': ts}

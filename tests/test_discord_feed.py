@@ -102,5 +102,34 @@ class ImageTest(unittest.TestCase):
         self.assertLess(reds({}), 50)
 
 
+class StopsTest(unittest.TestCase):
+    def test_served_and_skipped(self):
+        import backend as b
+        way = [[52.115, 11.62], [52.115, 11.63], [52.125, 11.63], [52.125, 11.62]]
+        reg = [[[52.10, 11.62], [52.14, 11.62]]]
+        e = {'stops': {'Alt': [52.12, 11.62], 'Vorher': [52.105, 11.62], 'Neu': [52.12, 11.63]},
+             'shapes': {'X': {'ts': 9e9, 'pts': [[52.10, 11.62]] + way + [[52.14, 11.62]],
+                              'st': [['Vorher', 52.105, 11.62, 0], ['Neu', 52.12, 11.63, 0], ['Aus', 52.128, 11.62, 1]]},
+                        'alt': {'ts': 8e9, 'pts': reg[0], 'st': [['Alt', 52.12, 11.62, 0]]}}}
+        served, skipped = b._diversion_stops(e, [way[1:3]], reg, [])
+        self.assertEqual([x[0] for x in served], ['Neu'])
+        self.assertEqual({x[0] for x in skipped}, {'Alt', 'Aus'})
+        self.assertEqual(b._diversion_stops({'shapes': {}}, [way], reg, []), ([], []))
+        m = df.message({'kind': 'new', 'item': it('a', 't', served={'tram:9': served}, skipped={'tram:9': skipped})})
+        self.assertIn('Neu', str(m['embed']['fields']))
+
+    def test_active_lines_are_looked_at_again(self):
+        import backend as b
+        from unittest import mock
+        with mock.patch.object(b, 'get_line_shapes') as g:
+            b._refresh_disrupted_lines([it('a', 't')], 5000)
+            self.assertEqual(b._shape_min_ts['tram:9'], 5000)
+            b._refresh_disrupted_lines([it('a', 't')], 9000)
+            self.assertEqual(b._shape_min_ts['tram:9'], 7800)
+            b._refresh_disrupted_lines([], 9100)
+            self.assertNotIn('tram:9', b._shape_min_ts)
+            self.assertEqual(g.call_count, 3)
+
+
 if __name__ == '__main__':
     unittest.main()

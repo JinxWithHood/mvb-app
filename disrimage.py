@@ -24,6 +24,7 @@ TILE = 256
 
 RED = (220, 38, 38)
 AMBER = (245, 158, 11)
+GREEN = (22, 163, 74)
 INK = (17, 24, 39)
 MUTED = (100, 110, 122)
 CARD = (255, 255, 255)
@@ -406,6 +407,18 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             if cl_px and min(math.hypot(x - q[0], y - q[1]) for q in cl_px) < 14 * SS:
                 if all(math.hypot(x - a_, y - b_) > 10 * SS for a_, b_, _ in skipped):
                     skipped.append((x, y, _clean_stop(n)))
+    # better than looking at the map: what the live trips say (served on the way round / left out)
+    sv = {_clean_stop(t[0]): px(t[1:3]) for k in keys for t in (item.get('served') or {}).get(k) or []}
+    sk = {_clean_stop(t[0]): px(t[1:3]) for k in keys for t in (item.get('skipped') or {}).get(k) or []}
+    sk = {n: p for n, p in sk.items() if n not in sv}  # another line may still call there
+    inside = lambda p: 0 < p[0] < W * SS and 0 < p[1] < H * SS
+    if sv or sk:
+        skipped = [(p[0], p[1], n) for n, p in sk.items() if inside(p) and n not in named_set]
+    served = [(p[0], p[1], n) for n, p in sv.items() if inside(p) and n not in named_set]
+    for x, y, n in served:
+        rr = 7.5 * SS
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=GREEN + (255,), width=int(3.4 * SS))
+        taken.append((x - rr, y - rr, x + rr, y + rr))
     for x, y, n in skipped:
         rr = 6 * SS
         d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=RED + (255,), width=int(3 * SS))
@@ -433,28 +446,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             if free(b):
                 taken.append(_chip(d, x, y + dy * SS, f'Sperrung {street}' if street else 'Sperrung', RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
                 break
-    for k, runs in detour.items():
-        if not runs:
-            continue
-        r = max(runs, key=len)
-        vis = max(proj(r), key=len, default=None)
-        if not vis:
-            continue
-        x, y = _mid(vis)
-        for dx, dy in ((0, -28), (0, 28), (72, 0), (-72, 0), (72, -26), (-72, 26), (90, 26), (-90, -26)):
-            cx_, cy_ = x + dx * SS, y + dy * SS
-            tw = d.textlength('Umleitung', font=f_lab) / 2 + 11 * SS
-            if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
-                taken.append(_chip(d, cx_, cy_, 'Umleitung', AMBER + (255,), INK, f_lab, pad=11 * SS))
-                break
-
     # stops the message names: big dots + names
     for s in named:
         x, y = px((s['lat'], s['lon']))
         if not (0 < x < W * SS and 0 < y < H * SS):
             continue
         rr = 7 * SS
-        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=INK + (255,), width=int(3 * SS))
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), width=int(3 * SS),
+                  outline=(GREEN if _clean_stop(s.get('name')) in sv else RED if _clean_stop(s.get('name')) in sk else INK) + (255,))
         taken.append((x - rr, y - rr, x + rr, y + rr))
     for s in named:
         x, y = px((s['lat'], s['lon']))
@@ -468,15 +467,32 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 taken.append(b)
                 break
 
-    f_skip = pin._font('Medium', 13.5 * SS)
-    for x, y, name in skipped:
+    for x, y, name, col in [(*t, (20, 83, 45)) for t in served] + [(*t, (127, 29, 29)) for t in skipped]:
+        f_skip = pin._font('SemiBold' if col[1] > 80 else 'Medium', (14.5 if col[1] > 80 else 13.5) * SS)
         tw = d.textlength(name, font=f_skip)
-        for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -16), (-13 - tw / SS, -16)):
+        for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -14), (-13 - tw / SS, -14), (13, 24), (-13 - tw / SS, 24),
+                       (-tw / SS / 2, 30), (-tw / SS / 2, -20), (27, 5), (-27 - tw / SS, 5), (27, -14), (-27 - tw / SS, -14)):
             b = (x + dx * SS - 3 * SS, y + dy * SS - 14 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
             if free(b):
-                d.text((x + dx * SS, y + dy * SS), name, font=f_skip, fill=(127, 29, 29, 255), anchor='ls',
+                d.text((x + dx * SS, y + dy * SS), name, font=f_skip, fill=col + (255,), anchor='ls',
                        stroke_width=int(3.5 * SS), stroke_fill=(255, 255, 255, 255))
                 taken.append(b)
+                break
+
+    # 'Umleitung' chip
+    for k, runs in detour.items():
+        if not runs:
+            continue
+        r = max(runs, key=len)
+        vis = max(proj(r), key=len, default=None)
+        if not vis:
+            continue
+        x, y = _mid(vis)
+        for dx, dy in ((0, -28), (0, 28), (72, 0), (-72, 0), (72, -26), (-72, 26), (90, 26), (-90, -26)):
+            cx_, cy_ = x + dx * SS, y + dy * SS
+            tw = d.textlength('Umleitung', font=f_lab) / 2 + 11 * SS
+            if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
+                taken.append(_chip(d, cx_, cy_, 'Umleitung', AMBER + (255,), INK, f_lab, pad=11 * SS))
                 break
 
     # line numbers on the affected lines, near the problem
@@ -558,10 +574,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         leg.append(('closed', RED, 'Sperrung (aktuell)'))
     if now_ways:
         leg.append(('detour', now_ways[0], 'So fährt die Linie jetzt'))
-    if named:
-        leg.append(('stop', INK, 'Genannte Haltestelle'))
-    if skipped:
+    if sv:
+        leg.append(('served', GREEN, 'Halt auf der Umleitung'))
+    if sk:
+        leg.append(('skip', RED, 'Halt entfällt'))
+    elif skipped:
         leg.append(('skip', RED, 'Haltestelle im Sperrbereich'))
+    if any(_clean_stop(q.get('name')) not in sv and _clean_stop(q.get('name')) not in sk for q in named):
+        leg.append(('stop', INK, 'Genannte Haltestelle'))
     if leg:
         lw = max(d.textlength(t, font=f_small) for _, _, t in leg) + 76 * SS
         lh = (18 + 26 * len(leg)) * SS
@@ -586,7 +606,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 rr = 6 * SS
                 cx_ = (a[0] + b[0]) / 2
                 d.ellipse((cx_ - rr, yy - rr, cx_ + rr, yy + rr), fill=(255, 255, 255, 255),
-                          outline=(RED if kind_ == 'skip' else INK) + (255,), width=int(2.6 * SS))
+                          outline=c + (255,), width=int(2.6 * SS))
             d.text((lx + 62 * SS, yy), t, font=f_small, fill=INK + (255,), anchor='lm')
 
     # footer strip: brand + time (left), sources (right)

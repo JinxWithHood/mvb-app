@@ -3541,6 +3541,56 @@ def _save_line_shapes():
             print(f"[WARN] line shapes upload: {ex}")
 
 
+_shape_min_ts = {}      # line key -> its way must be newer than this (lines with a current disruption)
+
+
+def _refresh_disrupted_lines(items, now):
+    """Lines with a current message: look at their live trips again at once, then every 20 minutes
+    (normally a way is kept for 12 hours) - otherwise a new diversion would show up far too late."""
+    since = _shape_min_ts.get('_since') or {}
+    active = {k for it in items if not it.get('done') for k in it.get('lines') or []}
+    since = {k: since.get(k, now) for k in active}
+    _shape_min_ts.clear()
+    _shape_min_ts.update({k: max(t, now - 1200) for k, t in since.items()})
+    _shape_min_ts['_since'] = since
+    with app.test_request_context('/api/line-shapes'):
+        get_line_shapes()
+
+
+def _fresh_shapes(entry):
+    """The ways seen in the latest look at a line (older ones may be from before the disruption)."""
+    shapes = [s for s in (entry.get('shapes') or {}).values() if s.get('pts')]
+    newest = max((s.get('ts', 0) for s in shapes), default=0)
+    return [s for s in shapes if s.get('ts', 0) > newest - 3600]
+
+
+def _diversion_stops(entry, runs, regular, around):
+    """(served, skipped) stops of a line during a disruption, as [[name, lat, lon], …].
+    served: called at now on the way round (runs); skipped: cancelled, or on the normal way but not
+    on the current one. Everything comes from the live trips; without them both stay empty."""
+    fresh = [s for s in _fresh_shapes(entry) if s.get('st')]
+    if not fresh:
+        return [], []
+    called = {st[0]: st[1:3] for s in fresh for st in s['st'] if not st[3]}
+    gone = {st[0]: st[1:3] for s in fresh for st in s['st'] if st[3] and st[0] not in called}
+
+    def close(p, segs, m):
+        return any(routesnap._seg_dist(p, a, b) < m for a, b in segs)
+    reg = [(a, b) for seg in regular or [] for a, b in zip(seg, seg[1:])]
+    served, order = [], [p for run in runs or [] for p in run]
+    if reg and order:
+        way = [(a, b) for run in runs for a, b in zip(run, run[1:])]
+        served = [[n, *p] for n, p in called.items() if close(p, way, 70) and not close(p, reg, 50)]
+        served.sort(key=lambda x: min(range(len(order)), key=lambda i: routesnap.dist(x[1:], order[i])))
+        live = [(a, b) for s in fresh for a, b in zip(s['pts'], s['pts'][1:])]
+        for n, p in (entry.get('stops') or {}).items():
+            if n not in called and n not in gone and close(p, reg, 50) and not close(p, live, 50) and _near_any(p, order, 2500):
+                gone[n] = p
+    skipped = [[n, *p] for n, p in gone.items() if _near_any(p, order + list(around or []), 2500)]
+    skipped.sort(key=lambda x: -x[1])
+    return served[:20], skipped[:20]
+
+
 def _line_shapes_job(jobs):
     try:
         for key, direction, jid, meta in jobs:
@@ -3562,7 +3612,12 @@ def _line_shapes_job(jobs):
                     if pkey == key:
                         entry.update(meta)
                     entry.setdefault('changes', {})
-                    entry['shapes'][f"{direction}|{trip.get('short')}" if pkey != key else direction] = {'ts': time.time(), 'pts': simp}
+                    served = [[st['name'], round(st['lat'], 5), round(st['lon'], 5), int(bool(st.get('cancelled')))]
+                              for st in trip.get('stops') or [] if st.get('name') and st.get('lat') is not None
+                              and _line_key({'type': (trip.get('types') or {}).get(st.get('short'), trip.get('type')),
+                                             'short': st.get('short'), 'line': st.get('line')}) == pkey]
+                    entry['shapes'][f"{direction}|{trip.get('short')}" if pkey != key else direction] = {
+                        'ts': time.time(), 'pts': simp, 'st': served}
                 # remember which stops each line serves (for the stop signs on the map)
                 types = trip.get('types') or {}
                 for st in trip.get('stops') or []:
@@ -3634,9 +3689,9 @@ def get_line_shapes():
         direction = (v.get('direction') or '').strip() or '?'
         entry = _line_shapes['lines'].get(key)
         have = entry['shapes'].get(direction) if entry else None
-        if have and have.get('ts', 0) > cutoff:
+        if have and have.get('ts', 0) > max(cutoff, _shape_min_ts.get(key, 0)):
             continue
-        if entry and len([d for d in entry['shapes'] if '|' not in d]) >= 4:
+        if not have and entry and len([d for d in entry['shapes'] if '|' not in d]) >= 4:
             continue
         if (key, direction) in seen:
             continue
@@ -6180,7 +6235,20 @@ def _build_disruption_map(items):
                 keys, detour, closed, named, pins = _disruption_geometry(it, lines, net_lines, stops)
             except Exception as ex:
                 print(f"[WARN] Störung auf Karte: {ex}")
-        out.append({'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
+        served, skipped = {}, {}
+        around = [p for rs in closed.values() for r in rs for p in r[::5]] + [[p['lat'], p['lon']] for p in pins]
+        for k in keys:
+            try:
+                a, b = _diversion_stops(lines.get(k) or {}, detour.get(k), net_lines.get(k.split(':', 1)[1]) if k.startswith('tram:') else None, around)
+            except Exception as ex:
+                print(f"[WARN] Halte bei Störung: {ex}")
+                continue
+            if a:
+                served[k] = a
+            if b:
+                skipped[k] = b
+        out.append({'served': served, 'skipped': skipped,
+                    'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
                     'detour': detour, 'closed': closed, 'stops': named, 'pins': pins})
     now = time.time()
@@ -6275,7 +6343,7 @@ def _disruption_png(item):
     _load_line_shapes()
     with _line_shapes_lock:
         lines = {k: {'short': e.get('short'), 'type': e.get('type'), 'color': e.get('color'),
-                     'shapes': [s['pts'] for s in (e.get('shapes') or {}).values() if s.get('pts')],
+                     'shapes': [s['pts'] for s in _fresh_shapes(e)],
                      'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
                  for k, e in _line_shapes['lines'].items()}
     # the OSM route counts as "normal" only while the live way really differs because of this message
@@ -6293,6 +6361,7 @@ def _discord_observe(items, now):
     if _discord_on():
         try:
             _discord.observe(items, now)
+            _refresh_disrupted_lines(items, now)
         except Exception as ex:
             print(f"[WARN] Discord-Feed: {ex}")
 
