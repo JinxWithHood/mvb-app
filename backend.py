@@ -5843,6 +5843,7 @@ def _stats_loop():
                     _disruptions_changed(_stats_worker['disr'], items)
                     _stats.observe_disruptions(items, now)
                     _stats_worker['disr'], _stats_worker['disr_ts'] = items, now
+                    _learn_normal_ways(items)
                     _discord_observe(_build_disruption_map(items)['items'], now)
                 except Exception as ex:
                     print(f"[WARN] Statistik (Störungen): {ex}")
@@ -5903,7 +5904,7 @@ _ONLY_MENTIONED = re.compile(r'umsteig|alternativ|ausweichen auf|nutzen sie|kön
 
 def _line_nums(text):
     parts = ' '.join(_LINE_MENTION.findall(text or ''))
-    return [n.replace(' ', '') for n in re.findall(r'(?<![\w:.,])(N\s?\d{1,2}|\d{1,3})(?![\d:.,])', parts)]   # night lines keep their N
+    return [n.replace(' ', '') for n in re.findall(r'(?<![\w:.,])(N\s?\d{1,2}|\d{1,3})(?![\d:.]|,\d)', parts)]   # night lines keep their N
 
 
 def _disr_line_keys(item, known, main_only=False):
@@ -5967,7 +5968,7 @@ _NOT_A_STREET = {'die', 'der', 'das', 'diese', 'dieser', 'eine', 'ein', 'wegen',
                  'baustellen', 'umleitungen', 'haltestellen', 'linien', 'bahnen', 'busse', 'neue', 'neuen', 'gesamte', 'gesamten',
                  'betroffene', 'gesperrte', 'gesperrten', 'genannte', 'genannten', 'unsere', 'unseren'}
 _GENERIC_STREETS = {'einbahnstraße', 'hauptverkehrsstraße', 'nebenstraße', 'umleitungsstrecke', 'ersatzhaltestelle', 'fahrweg',
-                    'linienweg', 'umweg', 'rückweg', 'hinweg', 'fußweg', 'radweg', 'gehweg', 'stadtring', 'bahnsteig'}
+                    'eisenbahnbrücke', 'bahnbrücke', 'straßenbrücke', 'eisenbahnüberführung', 'linienweg', 'umweg', 'rückweg', 'hinweg', 'fußweg', 'radweg', 'gehweg', 'stadtring', 'bahnsteig'}
 _CLOSED_WORDS = re.compile(r'sperr|einbahnstraße|nur (?:noch )?in (?:eine|einer) richtung|baustelle|bauarbeit|unfall|havarie|blockier|nicht befahrbar|nicht passierbar|'
                            r'polizeieinsatz|feuerwehr|gleisarbeit|fahrleitung|weichen|veranstaltung|demonstration|einsatz', re.I)
 _DETOUR_BEFORE = re.compile(r'(über|via|durch|entlang|umgeleitet|umleitung|ersatzweise|stattdessen)\b[^.]{0,25}$', re.I)
@@ -5986,6 +5987,9 @@ def _norm_street(st):
     # "im Breiten Weg" / "am Neuen Weg" -> Breiter Weg / Neuer Weg (masculine dative)
     if len(words) > 1 and words[-1] in ('Weg', 'Ring', 'Damm', 'Platz', 'Tunnel'):
         words = [w[:-2] + 'er' if w.endswith('en') and w[0].isupper() else w for w in words[:-1]] + words[-1:]
+    # "in der Hallischen Straße" -> Hallische Straße (feminine)
+    if len(words) > 1 and re.match(r'(straße|str\.|strasse|allee|chaussee|brücke)$', words[-1], re.I):
+        words = [w[:-1] if re.search(r'(ischen|^Großen|^Kleinen|^Langen|^Alten|^Neuen|^Hohen|^Breiten)$', w) else w for w in words[:-1]] + words[-1:]
     st = ' '.join(words)
     return re.sub(r'Str\.$', 'Straße', st).replace('strasse', 'straße').replace('str.', 'straße')
 
@@ -6139,7 +6143,7 @@ def _cluster_pieces(geo, ref_pts=None, gap=350):
     return keep
 
 
-def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry):
+def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry, learned=()):
     """lines, the closed street(s), the diversion near it, mentioned stops and pins for one message."""
     keys = _disr_line_keys(item, lines)
     text = f"{item.get('title') or ''} {item.get('desc') or ''}"
@@ -6198,10 +6202,14 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     # a dashed diversion only when the message really talks about one AND names the closed street:
     # the OSM route of a line can simply be out of date (new Netzplan), that is no diversion
     detour = {}
-    if street_anchors and re.search(r'umleit|umgeleitet|weicht|ausweich', text, re.I):
+    # (ways learned from the days before are reliable: they need no such word)
+    said = bool(re.search(r'umleit|umgeleitet|weicht|ausweich|umfahr', text, re.I))
+    if street_anchors and (said or learned):
         anchors = street_anchors
         for k in (_disr_line_keys(item, lines, main_only=True) or keys):     # only the lines the message is about
-            live = [s['pts'] for d, s in (lines.get(k, {}).get('shapes') or {}).items() if s.get('pts')]
+            if not said and k not in learned:
+                continue
+            live = [s['pts'] for s in _fresh_shapes(lines.get(k, {}))]
             regular = net_lines.get(k.split(':', 1)[1]) if k.startswith('tram:') else None
             if not live or not regular:
                 continue
@@ -6215,12 +6223,51 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     return keys, detour, closed, named[:12], pins[:1]
 
 
+_nways = {'state': None, 'saved': 0.0}
+
+
+def _nways_state():
+    if _nways['state'] is None:
+        try:
+            packed = _kv_get('normal_ways')
+            _nways['state'] = routesnap.unpack(packed) if isinstance(packed, str) and packed else {}
+        except Exception as ex:
+            print(f"[WARN] Normale Linienwege: {ex}")
+            _nways['state'] = {}
+    return _nways['state']
+
+
+def _learn_normal_ways(items):
+    """Remember how the trams really ran on the last days; freeze it for a message when it begins."""
+    st, today = _nways_state(), datetime.datetime.now(local_tz).date()
+    _load_line_shapes()
+    midnight = local_tz.localize(datetime.datetime(today.year, today.month, today.day, 3)).timestamp()
+    with _line_shapes_lock:
+        ways = {k: [s for s in _fresh_shapes(e) if s.get('ts', 0) > midnight]
+                for k, e in _line_shapes['lines'].items() if k.startswith('tram:')}
+    current = [it for it in items if not _stats_mod._looks_done(it)]
+    froze = normalways.follow(st, current, today, _dfeed._similar)
+    changed = normalways.record(st, ways, today)
+    if froze or (changed and time.time() - _nways['saved'] > 900):
+        _nways['saved'] = time.time()
+        _kv_set('normal_ways', routesnap.pack(st))
+
+
+def _normal_lines(item_id, net=None):
+    """({'9': segments}, learned keys): learned from the days before the message, else OpenStreetMap."""
+    net = net if net is not None else _snap_network() or {}
+    out = {str(l.get('ref')): l.get('segs') or [] for l in net.get('lines') or []}
+    learned = normalways.base(_nways_state(), item_id)
+    out.update({k.split(':', 1)[1]: v['pts'] for k, v in learned.items() if v.get('pts')})
+    return out, {k for k, v in learned.items() if v.get('pts')}
+
+
 def _build_disruption_map(items):
     _load_line_shapes()
     with _line_shapes_lock:
         lines = {k: v for k, v in _line_shapes['lines'].items()}
     net = _snap_network() or {}
-    net_lines = {str(l.get('ref')): l.get('segs') or [] for l in net.get('lines') or []}
+    today = datetime.datetime.now(local_tz).date()
     stops = {}
     for e in lines.values():
         for nm, ll in (e.get('stops') or {}).items():
@@ -6230,16 +6277,24 @@ def _build_disruption_map(items):
     for it in items:
         done = _stats_mod._looks_done(it)
         keys, detour, closed, named, pins = [], {}, {}, [], []
+        net_lines, learned = _normal_lines(it.get('id'), net)
+        begin = normalways.start_date(it, today)
+        ahead = bool(begin and begin > today)          # only announced: nothing is diverted yet
         if not done:
             try:
-                keys, detour, closed, named, pins = _disruption_geometry(it, lines, net_lines, stops)
+                keys, detour, closed, named, pins = _disruption_geometry(it, lines, net_lines, stops, learned=learned)
+                if ahead:
+                    detour = {}
             except Exception as ex:
                 print(f"[WARN] Störung auf Karte: {ex}")
         served, skipped = {}, {}
         around = [p for rs in closed.values() for r in rs for p in r[::5]] + [[p['lat'], p['lon']] for p in pins]
-        for k in keys:
+        for k in [] if ahead else keys:
             try:
-                a, b = _diversion_stops(lines.get(k) or {}, detour.get(k), net_lines.get(k.split(':', 1)[1]) if k.startswith('tram:') else None, around)
+                entry = dict(lines.get(k) or {})
+                known = {x[0]: x[1:3] for x in (normalways.base(_nways_state(), it.get('id')).get(k) or {}).get('st') or []}
+                entry['stops'] = {**(entry.get('stops') or {}), **known}
+                a, b = _diversion_stops(entry, detour.get(k), net_lines.get(k.split(':', 1)[1]) if k.startswith('tram:') else None, around)
             except Exception as ex:
                 print(f"[WARN] Halte bei Störung: {ex}")
                 continue
@@ -6247,7 +6302,7 @@ def _build_disruption_map(items):
                 served[k] = a
             if b:
                 skipped[k] = b
-        out.append({'served': served, 'skipped': skipped,
+        out.append({'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
                     'detour': detour, 'closed': closed, 'stops': named, 'pins': pins})
@@ -6296,6 +6351,7 @@ def _disruptions_changed(before, after):
 #   DISCORD_WEBHOOK_URL – Ersatzweg, wenn der Bot nicht antwortet
 # ---------------------------------------------------------------------------
 import discord_feed as _dfeed
+import normalways
 
 _discord = _dfeed.Feed(lambda: _kv_get('discord:feed'), lambda st: _kv_set('discord:feed', st))
 _tile_cache = {}
@@ -6347,7 +6403,7 @@ def _disruption_png(item):
                      'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
                  for k, e in _line_shapes['lines'].items()}
     # the OSM route counts as "normal" only while the live way really differs because of this message
-    net = {'tram:' + str(l.get('ref')): l.get('segs') or [] for l in (_snap_network() or {}).get('lines') or []}
+    net = {'tram:' + ref: segs for ref, segs in _normal_lines(item.get('id'))[0].items()}
     regular = {k: net[k] for k in (item.get('detour') or {}) if net.get(k)}
     return disrimage.render(item, lines, regular, tiles=_Tiles(), now=datetime.datetime.now(local_tz))
 

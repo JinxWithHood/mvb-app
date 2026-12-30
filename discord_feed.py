@@ -44,7 +44,7 @@ def _norm_desc(t):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'served', 'skipped', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'served', 'skipped', 'starts', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -245,6 +245,11 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         return {'content': '', 'embed': emb, 'image': False}
     crit = bool(it.get('critical')) or it.get('kind') in ('accident', 'police')
     emoji = EMOJI.get(it.get('kind') or 'other', '⚠️')
+    starts = None
+    try:
+        starts = datetime.date.fromisoformat(it.get('starts') or '')
+    except ValueError:
+        pass
     head = '🔄 Neuer Linienweg: ' if it.get('way') else '🔄 Aktualisiert: ' if kind == 'update' else f'{emoji} '
     fields = []
     if lines:
@@ -252,6 +257,8 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     fields.append({'name': 'Art', 'value': KIND_LABEL.get(it.get('kind') or 'other', 'Störung'), 'inline': True})
     if it.get('time') and it.get('time') != 'Aktuell':
         fields.append({'name': 'Gemeldet', 'value': str(it.get('time'))[:60], 'inline': True})
+    if starts:
+        fields.append({'name': 'Gilt ab', 'value': starts.strftime('%d.%m.%Y'), 'inline': True})
     if it.get('served'):
         fields.append({'name': '🟢 Wird auf der Umleitung angefahren', 'value': _stop_text(it['served'], meta), 'inline': False})
     if it.get('skipped'):
@@ -262,7 +269,7 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     if url:
         emb['url'] = url
     emb = {k: v for k, v in emb.items() if v is not None}
-    content = '' if kind == 'update' else ('🚨 **Neue MVB-Störung!**' if crit else '💥 **Neue MVB-Meldung!**')
+    content = '' if kind == 'update' else '📅 **Angekündigt – gilt noch nicht!**' if starts else ('🚨 **Neue MVB-Störung!**' if crit else '💥 **Neue MVB-Meldung!**')
     return {'content': content, 'embed': emb, 'image': True}
 
 

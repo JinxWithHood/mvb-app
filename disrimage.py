@@ -571,7 +571,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     if unused:
         leg.append(('line', RED, 'Hier fährt sie gerade nicht'))
     if closed:
-        leg.append(('closed', RED, 'Sperrung (aktuell)'))
+        st = str(item.get('starts') or '')
+        leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)'))
     if now_ways:
         leg.append(('detour', now_ways[0], 'So fährt die Linie jetzt'))
     if sv:
