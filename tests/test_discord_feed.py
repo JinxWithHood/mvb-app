@@ -1,0 +1,90 @@
+import json
+import unittest
+
+import discord_feed as df
+
+
+def it(i, title, desc='x', done=False, **k):
+    return dict({'id': i, 'title': title, 'desc': desc, 'done': done, 'lines': ['tram:9'], 'kind': 'construction',
+                 'detour': {}, 'closed': {}, 'stops': [], 'pins': []}, **k)
+
+
+class FeedTest(unittest.TestCase):
+    def setUp(self):
+        self.store = {}
+        self.f = df.Feed(lambda: self.store.get('s'), lambda s: self.store.update(s=json.loads(json.dumps(s))))
+        self.a = it('a', 'Linie 9 Bauarbeiten Leipziger Straße')
+        self.f.observe([self.a], 1000)
+
+    def kinds(self):
+        return [e['kind'] for e in self.f.state['events']]
+
+    def test_start_is_silent_then_new_and_done(self):
+        self.assertEqual(self.kinds(), [])
+        b = it('b', 'Unfall am Damaschkeplatz')
+        self.f.observe([self.a, b], 1100)
+        self.assertEqual(self.kinds(), ['new'])
+        self.f.observe([self.a], 1200)
+        self.assertEqual(self.kinds(), ['new'])              # one missing look is not the end
+        self.f.observe([self.a], 1300)
+        self.assertEqual(self.kinds(), ['new', 'done'])
+
+    def test_edited_title(self):
+        self.f.observe([it('a2', 'Linie 9 Bauarbeiten in der Leipziger Straße')], 1100)
+        self.assertEqual(self.kinds(), [])
+        self.f.observe([it('a3', 'ERLEDIGT: Linie 9 Bauarbeiten Leipziger Straße', done=True)], 1200)
+        self.assertEqual(self.kinds(), ['done'])
+
+    def test_detour_appears_once(self):
+        way = dict(self.a, detour={'tram:9': [[[52.1, 11.6], [52.2, 11.6]]]})
+        self.f.observe([way], 1100)
+        self.f.observe([self.a], 1200)
+        self.f.observe([way], 1300)
+        self.assertEqual(self.kinds(), ['update'])
+        self.assertIn('Neuer Linienweg', df.message(self.f.pending(1301)[0])['embed']['title'])
+
+    def test_bot_first_webhook_only_when_late(self):
+        self.f.observe([self.a, it('b', 'Unfall Damaschkeplatz')], 1100)
+        self.assertEqual(self.f.overdue(1100 + 60), [])
+        self.assertEqual(len(self.f.overdue(1100 + df.GRACE)), 1)
+        ev = self.f.pending(1100 + df.GRACE)
+        self.assertEqual(self.f.overdue(1100 + df.GRACE + 5), [])   # the bot is at it
+        self.f.ack([ev[0]['seq']], now=1300)
+        self.assertEqual(self.f.overdue(9999), [])
+        self.assertEqual(self.f.pending(9999), [])
+
+    def test_restart_keeps_state(self):
+        self.f.observe([self.a, it('b', 'Unfall Damaschkeplatz')], 1100)
+        g = df.Feed(lambda: self.store['s'], None)
+        self.assertEqual(len(g.pending(1110)), 1)
+        g.observe([self.a, it('b', 'Unfall Damaschkeplatz')], 1120)
+        self.assertEqual(len(g.state['events']), 1)
+
+    def test_webhook_payload(self):
+        got = {}
+
+        class R:
+            status_code = 200
+
+        def post(url, **k):
+            got.update(k)
+            return R()
+        msg = df.message({'kind': 'new', 'item': self.a, 'ts': 1}, {}, 'https://x')
+        self.assertTrue(df.send_webhook('u', msg, b'png', post=post))
+        p = json.loads(got['data']['payload_json'])
+        self.assertEqual(p['embeds'][0]['image']['url'], 'attachment://stoerung.png')
+        self.assertEqual(got['files']['files[0]'][0], 'stoerung.png')
+        self.assertEqual(p['allowed_mentions'], {'parse': []})
+
+
+class ImageTest(unittest.TestCase):
+    def test_renders_even_without_geometry(self):
+        import disrimage
+        ln = {'tram:9': {'short': '9', 'type': 'tram', 'color': '#006651', 'shapes': [[[52.10, 11.62], [52.13, 11.62], [52.17, 11.63]]], 'stops': []}}
+        for item in (it('a', 'x'), it('b', 'y', lines=[]), it('c', 'z', closed={'S': [[[52.12, 11.62], [52.125, 11.62]]]},
+                     detour={'tram:9': [[[52.12, 11.62], [52.0, 11.9], [52.13, 11.62]]]})):
+            self.assertEqual(disrimage.render(item, ln, {'tram:9': ln['tram:9']['shapes']})[:4], b'\x89PNG')
+
+
+if __name__ == '__main__':
+    unittest.main()

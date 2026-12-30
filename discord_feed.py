@@ -1,0 +1,271 @@
+"""Verkehrsmelder -> Discord.
+
+Neue Meldungen, Änderungen und "erledigt" werden zu Ereignissen. Zugestellt werden sie
+  1. vom eigenen Discord-Bot (er fragt alle ~30 s nach: GET /api/bot/stoerungen, dann /ack), oder
+  2. wenn der Bot sie nicht binnen GRACE Sekunden abgeholt und bestätigt hat: über den Discord-Webhook.
+
+Der Zustand (gesehene Meldungen, offene Ereignisse) liegt im gemeinsamen Speicher, damit ein
+Neustart des Servers weder alte Meldungen neu meldet noch welche verschluckt.
+"""
+import datetime
+import json
+import re
+import threading
+import time
+
+GRACE = 150            # seconds the bot gets before the webhook takes over
+KEEP_UNSENT = 12 * 3600  # older undelivered events are dropped (nobody wants yesterday's news at 7 am)
+KEEP_SENT = 24 * 3600
+MISSING_ROUNDS = 2     # a message must be gone this many looks in a row before it counts as over
+UPDATE_GAP = 30 * 60   # at most one "aktualisiert" per message and half hour
+
+EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': '🎪', 'defect': '⚠️',
+         'weather': '🌩️', 'other': '⚠️'}
+KIND_LABEL = {'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
+              'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung'}
+RED, AMBER, GREEN, BLUE = 0xDC2626, 0xF59E0B, 0x16A34A, 0x2563EB
+
+
+def _words(t):
+    return {w for w in re.findall(r'[a-zäöüß0-9]{3,}', (t or '').lower()) if w not in ('linie', 'linien', 'erledigt')}
+
+
+def _similar(a, b):
+    wa, wb = _words(a), _words(b)
+    if not wa or not wb:
+        return False
+    return len(wa & wb) / min(len(wa), len(wb)) >= 0.6
+
+
+def _norm_desc(t):
+    return re.sub(r'\s+', ' ', (t or '')).strip().lower()
+
+
+def _slim(it):
+    """What an event keeps of a map item (geometry for the picture, text for the embed)."""
+    return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
+                                   'detour', 'closed', 'stops', 'pins', 'way', 'gone') if k in it}
+
+
+class Feed:
+    def __init__(self, load=None, save=None):
+        self._load, self._save = load, save
+        self.lock = threading.Lock()
+        self.state = None
+        self.bot_seen = 0          # last time the bot asked (not stored)
+
+    # ------------------------------------------------------------ state
+    def _st(self):
+        if self.state is None:
+            st = None
+            try:
+                st = self._load() if self._load else None
+            except Exception as ex:
+                print(f"[WARN] Discord-Feed laden: {ex}")
+            st = st if isinstance(st, dict) else {}
+            st.setdefault('seen', {})
+            st.setdefault('events', [])
+            st.setdefault('seq', 0)
+            st.setdefault('boot', False)
+            self.state = st
+        return self.state
+
+    def _store(self):
+        sig = json.dumps(self.state, sort_keys=True, ensure_ascii=False)
+        if self._save and sig != getattr(self, '_sig', None):
+            self._sig = sig
+            try:
+                self._save(json.loads(sig))
+            except Exception as ex:
+                print(f"[WARN] Discord-Feed speichern: {ex}")
+
+    def _add(self, kind, item, now):
+        st = self.state
+        st['seq'] += 1
+        st['events'].append({'seq': st['seq'], 'kind': kind, 'item': _slim(item), 'ts': now,
+                             'claimed': 0, 'acked': None, 'via': None})
+
+    # ------------------------------------------------------------ input
+    def observe(self, items, now=None):
+        """items: the entries of /api/disruptions/map (all current Verkehrsmelder messages)."""
+        now = now or time.time()
+        with self.lock:
+            st = self._st()
+            seen = st['seen']
+            if not st['boot']:                         # first look ever: remember, don't announce the old stuff
+                for it in items:
+                    seen[it['id']] = {'done': bool(it.get('done')), 'title': it.get('title'), 'desc': _norm_desc(it.get('desc')),
+                                      'miss': 0, 'upd': 0, 'item': _slim(it)}
+                st['boot'] = True
+                self._store()
+                return 0
+            before = len(st['events'])
+            now_ids = {it['id'] for it in items}
+            vanished = [i for i in seen if i not in now_ids and not seen[i]['done']]
+            for it in items:
+                i = it['id']
+                done = bool(it.get('done'))
+                rec = seen.get(i)
+                if rec is None:
+                    # the Verkehrsmelder's id is the title: an edited title looks like a new message
+                    twin = next((v for v in vanished if _similar(seen[v]['title'], it.get('title'))), None)
+                    if twin is not None:
+                        old = seen.pop(twin)
+                        vanished.remove(twin)
+                        rec = seen[i] = dict(old, title=it.get('title'), miss=0, item=_slim(it))
+                        if done and not old['done']:
+                            self._add('done', it, now)
+                            rec['done'] = True
+                        continue
+                    seen[i] = {'done': done, 'title': it.get('title'), 'desc': _norm_desc(it.get('desc')),
+                               'miss': 0, 'upd': 0, 'item': _slim(it)}
+                    if not done:                       # a message that arrives already "erledigt": nothing to say
+                        self._add('new', it, now)
+                    continue
+                rec['miss'] = 0
+                if done and not rec['done']:
+                    self._add('done', it, now)
+                elif not done and rec['done']:         # "erledigt" was taken back
+                    self._add('new', it, now)
+                elif not done and _norm_desc(it.get('desc')) != rec.get('desc') and now - rec.get('upd', 0) > UPDATE_GAP:
+                    self._add('update', it, now)
+                    rec['upd'] = now
+                elif not done and it.get('detour') and not (rec.get('item') or {}).get('detour') and not rec.get('way'):
+                    self._add('update', dict(it, way=True), now)   # the live timetable now shows how the line runs
+                    rec['way'] = True
+                rec.update(done=done, title=it.get('title'), desc=_norm_desc(it.get('desc')), item=_slim(it))
+            for i in list(seen):
+                if i in now_ids:
+                    continue
+                rec = seen[i]
+                rec['miss'] = rec.get('miss', 0) + 1
+                if rec['miss'] >= MISSING_ROUNDS:
+                    if not rec['done']:
+                        self._add('done', dict(rec.get('item') or {}, id=i, title=rec.get('title'), gone=True), now)
+                    del seen[i]
+            self._prune(now)
+            self._store()
+            return len(st['events']) - before
+
+    def _prune(self, now):
+        st = self.state
+        st['events'] = [e for e in st['events']
+                        if (e['acked'] is None and now - e['ts'] < KEEP_UNSENT) or (e['acked'] and now - e['acked'] < KEEP_SENT)]
+
+    # ------------------------------------------------------------ bot side
+    def pending(self, now=None):
+        """Undelivered events for the bot (marked as 'claimed' so the webhook waits)."""
+        now = now or time.time()
+        with self.lock:
+            st = self._st()
+            self.bot_seen = now
+            out = [e for e in st['events'] if e['acked'] is None]
+            for e in out:
+                e['claimed'] = e['claimed'] or now      # only the first time: a bot that can't post must not block the webhook
+            return [dict(e) for e in out]
+
+    def ack(self, seqs, via='bot', now=None):
+        now = now or time.time()
+        with self.lock:
+            st = self._st()
+            n = 0
+            for e in st['events']:
+                if e['seq'] in seqs and e['acked'] is None:
+                    e['acked'], e['via'] = now, via
+                    n += 1
+            if n:
+                self._store()
+            return n
+
+    def event(self, seq):
+        with self.lock:
+            return next((dict(e) for e in self._st()['events'] if e['seq'] == seq), None)
+
+    def overdue(self, now=None):
+        """Events the bot didn't deliver in time -> for the webhook."""
+        now = now or time.time()
+        with self.lock:
+            st = self._st()
+            return [dict(e) for e in st['events'] if e['acked'] is None and now - e['ts'] >= GRACE
+                    and (not e['claimed'] or now - e['claimed'] >= GRACE)]
+
+    def info(self, now=None):
+        now = now or time.time()
+        with self.lock:
+            st = self._st()
+            return {'known': len(st['seen']), 'open': sum(1 for e in st['events'] if e['acked'] is None),
+                    'sent': sum(1 for e in st['events'] if e['acked']), 'botSeenAgo': int(now - self.bot_seen) if self.bot_seen else None}
+
+
+# ---------------------------------------------------------------- what is posted
+def _line_text(keys, meta):
+    out = []
+    for k in keys or []:
+        typ, _, short = k.partition(':')
+        m = meta.get(k) or {}
+        short = m.get('short') or short
+        out.append(f"{'🚋' if typ == 'tram' else '🚌'} **{short}**")
+    return ' · '.join(out)
+
+
+def _clip(t, n):
+    t = (t or '').strip()
+    return t if len(t) <= n else t[:n - 1].rsplit(' ', 1)[0] + ' …'
+
+
+def message(event, meta=None, app_url='', image_name='stoerung.png'):
+    """content + embed (Discord JSON) for one event – the same for bot and webhook."""
+    meta = meta or {}
+    it = event.get('item') or {}
+    kind = event.get('kind')
+    title = it.get('title') or 'Störung'
+    lines = _line_text(it.get('lines'), meta)
+    ts = datetime.datetime.fromtimestamp(event.get('ts') or time.time(), datetime.timezone.utc).isoformat()
+    footer = {'text': 'Magdeburg Mobil · inoffiziell · Quelle: MVB-Verkehrsmelder · ohne Gewähr'}
+    url = (app_url.rstrip('/') + '/?tab=alerts') if app_url else None
+    if kind == 'done':
+        desc = 'Die Meldung wurde beendet bzw. als erledigt markiert. Es sollte wieder planmäßig laufen.'
+        if it.get('desc') and not it.get('gone'):
+            desc = _clip(it.get('desc'), 1200)
+        emb = {'title': _clip(f"✅ Wieder frei: {title}", 256), 'description': desc, 'color': GREEN,
+               'footer': footer, 'timestamp': ts}
+        if lines:
+            emb['fields'] = [{'name': 'Linien', 'value': lines, 'inline': True}]
+        if url:
+            emb['url'] = url
+        return {'content': '', 'embed': emb, 'image': False}
+    crit = bool(it.get('critical')) or it.get('kind') in ('accident', 'police')
+    emoji = EMOJI.get(it.get('kind') or 'other', '⚠️')
+    head = '🔄 Neuer Linienweg: ' if it.get('way') else '🔄 Aktualisiert: ' if kind == 'update' else f'{emoji} '
+    fields = []
+    if lines:
+        fields.append({'name': 'Linien', 'value': lines, 'inline': True})
+    fields.append({'name': 'Art', 'value': KIND_LABEL.get(it.get('kind') or 'other', 'Störung'), 'inline': True})
+    if it.get('time') and it.get('time') != 'Aktuell':
+        fields.append({'name': 'Gemeldet', 'value': str(it.get('time'))[:60], 'inline': True})
+    emb = {'title': _clip(head + title, 256), 'description': _clip(it.get('desc') or '', 1800) or None,
+           'color': BLUE if kind == 'update' else (RED if crit else AMBER), 'fields': fields,
+           'image': {'url': f'attachment://{image_name}'}, 'footer': footer, 'timestamp': ts}
+    if url:
+        emb['url'] = url
+    emb = {k: v for k, v in emb.items() if v is not None}
+    content = '' if kind == 'update' else ('🚨 **Neue MVB-Störung!**' if crit else '💥 **Neue MVB-Meldung!**')
+    return {'content': content, 'embed': emb, 'image': True}
+
+
+def send_webhook(url, msg, png=None, image_name='stoerung.png', post=None):
+    """Post one message to a Discord webhook (multipart with the picture). Returns True when it went out."""
+    import requests
+    post = post or requests.post
+    payload = {'content': msg.get('content') or '', 'embeds': [msg['embed']],
+               'username': 'MVB-Störungen (inoffiziell)', 'allowed_mentions': {'parse': []}}
+    if not png:
+        payload['embeds'][0].pop('image', None)
+        r = post(url, json=payload, timeout=15)
+    else:
+        r = post(url, data={'payload_json': json.dumps(payload, ensure_ascii=False)},
+                 files={'files[0]': (image_name, png, 'image/png')}, timeout=20)
+    ok = 200 <= getattr(r, 'status_code', 0) < 300
+    if not ok:
+        print(f"[WARN] Discord-Webhook: HTTP {getattr(r, 'status_code', '?')} {str(getattr(r, 'text', ''))[:200]}")
+    return ok

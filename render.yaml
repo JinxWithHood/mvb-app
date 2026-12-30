@@ -23,6 +23,11 @@ services:
       # Optional: Adresse der App für das Bild in der "Fahrt anpinnen"-Benachrichtigung (Standard: https://mvb-app.onrender.com)
       - key: PUBLIC_URL
         sync: false
+      # Störungen nach Discord: Schlüssel des eigenen Bots + Webhook als Ersatz, wenn der Bot aus ist
+      - key: MVB_BOT_KEY
+        sync: false
+      - key: DISCORD_WEBHOOK_URL
+        sync: false
       - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN

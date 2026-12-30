@@ -5788,10 +5788,11 @@ def _stats_loop():
                     _disruptions_changed(_stats_worker['disr'], items)
                     _stats.observe_disruptions(items, now)
                     _stats_worker['disr'], _stats_worker['disr_ts'] = items, now
-                    _build_disruption_map(items)
+                    _discord_observe(_build_disruption_map(items)['items'], now)
                 except Exception as ex:
                     print(f"[WARN] Statistik (Störungen): {ex}")
             last_disr = now
+        _discord_fallback()
         if now - last_flush > 300:
             _stats.flush()
             last_flush = now
@@ -6219,6 +6220,170 @@ def _disruptions_changed(before, after):
                 _line_shapes['lines'].pop(k, None)
         _disr_map_cache['ts'] = 0
         print(f"[INFO] Störung beendet – Linienwege neu: {sorted(set(ended))}")
+
+
+# ---------------------------------------------------------------------------
+# Störungen -> Discord (discord_feed.py): der eigene Bot holt sie ab, sonst springt der Webhook ein.
+#   MVB_BOT_KEY         – selbst ausgedachter Schlüssel, derselbe steht in der .env des Bots
+#   DISCORD_WEBHOOK_URL – Ersatzweg, wenn der Bot nicht antwortet
+# ---------------------------------------------------------------------------
+import discord_feed as _dfeed
+
+_discord = _dfeed.Feed(lambda: _kv_get('discord:feed'), lambda st: _kv_set('discord:feed', st))
+_tile_cache = {}
+
+
+def _discord_on():
+    return bool(os.environ.get('MVB_BOT_KEY') or os.environ.get('DISCORD_WEBHOOK_URL'))
+
+
+def _discord_app_url():
+    return PUBLIC_URL or 'https://mvb-app.onrender.com'
+
+
+class _Tiles:
+    """Grundkarte wie in der Live-Karte (Esri Canvas), mit kleinem Zwischenspeicher."""
+
+    def __call__(self, layer, z, x, y):
+        key = (layer, z, x, y)
+        if key not in _tile_cache:
+            name = 'Reference' if layer == 'labels' else 'Base'
+            try:
+                r = requests.get('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/'
+                                 f'World_Light_Gray_{name}/MapServer/tile/{z}/{y}/{x}', timeout=6)
+            except requests.RequestException:
+                return None
+            if r.status_code != 200:
+                return None
+            if len(_tile_cache) > 300:
+                _tile_cache.clear()
+            _tile_cache[key] = r.content
+        return _tile_cache.get(key)
+
+    def prefetch(self, wanted):
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:
+            list(ex.map(lambda w: self(*w), wanted))
+
+
+def _disruption_png(item):
+    """Kartenausschnitt zu einer Meldung (immer mit dem neuesten bekannten Linienweg)."""
+    import disrimage
+    fresh = next((i for i in (_disr_map_cache.get('data') or {}).get('items') or []
+                  if i.get('id') == item.get('id') and not i.get('done')), None)
+    item = fresh or item
+    _load_line_shapes()
+    with _line_shapes_lock:
+        lines = {k: {'short': e.get('short'), 'type': e.get('type'), 'color': e.get('color'),
+                     'shapes': [s['pts'] for s in (e.get('shapes') or {}).values() if s.get('pts')],
+                     'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
+                 for k, e in _line_shapes['lines'].items()}
+    # the OSM route counts as "normal" only while the live way really differs because of this message
+    net = {'tram:' + str(l.get('ref')): l.get('segs') or [] for l in (_snap_network() or {}).get('lines') or []}
+    regular = {k: net[k] for k in (item.get('detour') or {}) if net.get(k)}
+    return disrimage.render(item, lines, regular, tiles=_Tiles(), now=datetime.datetime.now(local_tz))
+
+
+def _discord_meta():
+    with _line_shapes_lock:
+        return {k: {'short': e.get('short')} for k, e in _line_shapes['lines'].items()}
+
+
+def _discord_observe(items, now):
+    if _discord_on():
+        try:
+            _discord.observe(items, now)
+        except Exception as ex:
+            print(f"[WARN] Discord-Feed: {ex}")
+
+
+def _discord_fallback():
+    """Was der Bot nicht rechtzeitig geschickt hat, geht über den Webhook raus."""
+    url = os.environ.get('DISCORD_WEBHOOK_URL')
+    if not url:
+        return
+    try:
+        for ev in _discord.overdue()[:5]:
+            msg = _dfeed.message(ev, _discord_meta(), _discord_app_url())
+            png = None
+            if msg['image']:
+                try:
+                    png = _disruption_png(ev['item'])
+                except Exception as ex:
+                    print(f"[WARN] Störungsbild: {ex}")
+            if not _dfeed.send_webhook(url, msg, png):
+                break
+            _discord.ack([ev['seq']], via='webhook')
+    except Exception as ex:                             # never print the URL: it is a secret
+        print(f"[WARN] Discord-Webhook: {type(ex).__name__}")
+
+
+def _bot_ok():
+    import hmac
+    want = os.environ.get('MVB_BOT_KEY') or ''
+    return bool(want) and hmac.compare_digest(want.encode(), (request.headers.get('X-Bot-Key') or '').encode())
+
+
+def _png_response(item):
+    try:
+        png = _disruption_png(item)
+    except Exception as ex:
+        print(f"[WARN] Störungsbild: {ex}")
+        return jsonify({'error': 'Bild konnte nicht erstellt werden'}), 500
+    resp = app.response_class(png, mimetype='image/png')
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
+
+
+@app.route('/api/bot/stoerungen')
+def bot_disruptions():
+    if not _bot_ok():
+        return jsonify({'error': 'nicht gefunden'}), 404
+    meta, out = _discord_meta(), []
+    for ev in _discord.pending():
+        msg = _dfeed.message(ev, meta, _discord_app_url())
+        out.append({'seq': ev['seq'], 'kind': ev['kind'], 'content': msg['content'], 'embed': msg['embed'],
+                    'image': f"/api/bot/stoerungen/{ev['seq']}.png" if msg['image'] else None})
+    return jsonify({'events': out})
+
+
+@app.route('/api/bot/stoerungen/<int:seq>.png')
+def bot_disruption_png(seq):
+    ev = _discord.event(seq) if _bot_ok() else None
+    return _png_response(ev['item']) if ev else (jsonify({'error': 'nicht gefunden'}), 404)
+
+
+@app.route('/api/bot/stoerungen/ack', methods=['POST'])
+def bot_disruptions_ack():
+    if not _bot_ok():
+        return jsonify({'error': 'nicht gefunden'}), 404
+    seqs = (request.get_json(silent=True) or {}).get('seq') or []
+    return jsonify({'ok': _discord.ack([s for s in seqs if isinstance(s, int)])})
+
+
+@app.route('/api/bot/aktuell')
+def bot_current():
+    """Alles, was gerade gilt (für den Befehl /stoerungen im Bot)."""
+    if not _bot_ok():
+        return jsonify({'error': 'nicht gefunden'}), 404
+    data = _disr_map_cache.get('data')
+    if not data:
+        items = _current_disruptions()
+        if items is None:
+            return jsonify({'error': 'Verkehrsmelder nicht erreichbar'}), 502
+        data = _build_disruption_map(items)
+    meta, out = _discord_meta(), []
+    for it in [i for i in data['items'] if not i.get('done')][:10]:
+        msg = _dfeed.message({'kind': 'new', 'item': it}, meta, _discord_app_url())
+        out.append({'title': it.get('title'), 'embed': msg['embed'], 'image': f"/api/bot/karte/{it.get('id')}.png"})
+    return jsonify({'items': out})
+
+
+@app.route('/api/bot/karte/<iid>.png')
+def bot_current_png(iid):
+    items = ((_disr_map_cache.get('data') or {}).get('items') or []) if _bot_ok() else []
+    it = next((i for i in items if i.get('id') == iid), None)
+    return _png_response(it) if it else (jsonify({'error': 'nicht gefunden'}), 404)
 
 
 import admin as _admin

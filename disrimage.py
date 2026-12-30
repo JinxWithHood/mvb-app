@@ -1,0 +1,562 @@
+"""Störung als Kartenbild (PNG) – ein Ausschnitt der Live-Karte für Discord & Co.
+
+render(item, lines, regular, tiles=None) zeichnet:
+  * den Stadtplan (Esri Canvas, wie in der Live-Karte) – ohne Netz: nur Gleise/Linien als Hintergrund
+  * alle anderen Linien blass, die betroffenen Linien kräftig auf ihrem NORMALEN Weg
+  * die Sperrung (rot) und gepunktet den Weg, den die Linie JETZT fährt (bis zum Bildrand)
+  * Kopf mit Linien und Art der Störung, Legende, Zeitstempel und Quellenangabe
+
+item    – ein Eintrag aus /api/disruptions/map  ({'lines', 'closed', 'detour', 'stops', 'pins', 'kind', …})
+lines   – {key: {'short', 'type', 'color', 'shapes': [[[lat, lon], …], …], 'stops': [[name, lat, lon], …]}}
+regular – {key: [[[lat, lon], …], …]}  der normale Linienweg (Straßenbahn: OSM-Route), fehlt er: lines[key]
+tiles   – tiles(layer, z, x, y) -> PNG/JPEG-Bytes oder None; layer 'base' | 'labels'
+"""
+import datetime
+import io
+import math
+import re
+
+import pin  # fonts + colour helpers
+
+W, H = 1280, 720          # final size (16:9 – Discord shows it big)
+SS = 2                    # vectors are drawn twice as big and scaled down: smooth lines
+TILE = 256
+
+RED = (220, 38, 38)
+AMBER = (245, 158, 11)
+INK = (17, 24, 39)
+MUTED = (100, 110, 122)
+CARD = (255, 255, 255)
+
+KIND_LABEL = {
+    'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
+    'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung',
+}
+
+
+# ---------------------------------------------------------------- projection (Web Mercator, like the tiles)
+def _wpx(lat, lon, z):
+    s = TILE * (2 ** z)
+    x = (lon + 180.0) / 360.0 * s
+    sl = math.sin(math.radians(max(-85.0, min(85.0, lat))))
+    y = (0.5 - math.log((1 + sl) / (1 - sl)) / (4 * math.pi)) * s
+    return x, y
+
+
+def _frame(pts, min_span_m=1400, pad=(120, 150, 120, 110)):
+    """Zoom + top-left world pixel so that all pts fit into the picture (with room for the overlays)."""
+    lat0, lat1 = min(p[0] for p in pts), max(p[0] for p in pts)
+    lon0, lon1 = min(p[1] for p in pts), max(p[1] for p in pts)
+    clat, clon = (lat0 + lat1) / 2, (lon0 + lon1) / 2
+    # never closer than ~min_span_m across, so the place can be recognised
+    dlat = min_span_m / 111320.0 / 2
+    dlon = min_span_m / (111320.0 * math.cos(math.radians(clat))) / 2
+    lat0, lat1 = min(lat0, clat - dlat * 0.56), max(lat1, clat + dlat * 0.56)
+    lon0, lon1 = min(lon0, clon - dlon), max(lon1, clon + dlon)
+    left, top, right, bottom = pad
+    z = 16.0
+    while z > 11:
+        x0, y1 = _wpx(lat0, lon0, z)
+        x1, y0 = _wpx(lat1, lon1, z)
+        if x1 - x0 <= W - left - right and y1 - y0 <= H - top - bottom:
+            break
+        z -= 0.25
+    x0, y1 = _wpx(lat0, lon0, z)
+    x1, y0 = _wpx(lat1, lon1, z)
+    cx = (x0 + x1) / 2 - (left - right) / 2
+    cy = (y0 + y1) / 2 - (top - bottom) / 2
+    return z, cx - W / 2, cy - H / 2
+
+
+# ---------------------------------------------------------------- base map
+def _base(z, ox, oy, tiles):
+    """Stadtplan from tiles at an integer zoom, scaled to the (fractional) zoom of the picture."""
+    from PIL import Image
+    zi = int(math.ceil(z - 1e-9))
+    f = 2 ** (z - zi)                                  # <= 1: tiles are drawn a little smaller
+    img = None
+    if tiles:
+        bx, by = ox / f, oy / f                        # top-left in world pixels of zoom zi
+        bw, bh = W / f, H / f
+        canvas = Image.new('RGB', (int(math.ceil(bw)) + 1, int(math.ceil(bh)) + 1), (232, 234, 236))
+        got = 0
+        n = 2 ** zi
+        if hasattr(tiles, 'prefetch'):
+            tiles.prefetch([(la, zi, tx % n, ty) for la in ('base', 'labels')
+                            for ty in range(int(by // TILE), int((by + bh) // TILE) + 1)
+                            for tx in range(int(bx // TILE), int((bx + bw) // TILE) + 1) if 0 <= ty < n])
+        for layer in ('base', 'labels'):
+            for ty in range(int(by // TILE), int((by + bh) // TILE) + 1):
+                for tx in range(int(bx // TILE), int((bx + bw) // TILE) + 1):
+                    if not (0 <= ty < n):
+                        continue
+                    try:
+                        raw = tiles(layer, zi, tx % n, ty)
+                        if not raw:
+                            continue
+                        t = Image.open(io.BytesIO(raw)).convert('RGBA')
+                    except Exception:
+                        continue
+                    px, py = int(round(tx * TILE - bx)), int(round(ty * TILE - by))
+                    if layer == 'labels':
+                        a = t.getchannel('A').point(lambda v: int(v * 0.8))
+                        t.putalpha(a)
+                    canvas.paste(t, (px, py), t)
+                    got += layer == 'base'
+        if got:
+            img = canvas.resize((W, H), Image.LANCZOS, box=(0, 0, bw, bh))
+    return img
+
+
+# ---------------------------------------------------------------- drawing helpers
+def _thin(pl, d=1.2):
+    out = []
+    for p in pl:
+        if not out or abs(p[0] - out[-1][0]) + abs(p[1] - out[-1][1]) >= d:
+            out.append(p)
+    if len(pl) > 1 and out[-1] != pl[-1]:
+        out.append(pl[-1])
+    return out
+
+
+def _clip(pl, box):
+    """Pieces of a pixel polyline that touch box. The point before/after stays in, so a line
+    that leaves the picture runs right up to its edge."""
+    x0, y0, x1, y1 = box
+    runs, cur = [], []
+    for a, b in zip(pl, pl[1:]):
+        if max(a[0], b[0]) < x0 or min(a[0], b[0]) > x1 or max(a[1], b[1]) < y0 or min(a[1], b[1]) > y1:
+            if cur:
+                runs.append(cur)
+            cur = []
+            continue
+        if not cur:
+            cur = [a]
+        cur.append(b)
+    if cur:
+        runs.append(cur)
+    return runs
+
+
+def _dots(pl, step):
+    """Points every `step` pixels along a polyline."""
+    out, left = [], 0.0
+    for a, b in zip(pl, pl[1:]):
+        seg = math.hypot(b[0] - a[0], b[1] - a[1])
+        t = left
+        while t < seg:
+            out.append((a[0] + (b[0] - a[0]) * t / seg, a[1] + (b[1] - a[1]) * t / seg))
+            t += step
+        left = t - seg
+    return out
+
+
+def _line(d, pl, color, w, dash=None):
+    if len(pl) < 2:
+        return
+    if not dash:
+        d.line(pl, fill=color, width=int(w), joint='curve')
+        r = w / 2
+        for x, y in (pl[0], pl[-1]):
+            d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+        return
+    on, off = dash
+    pos, draw = 0.0, True
+    left = on
+    for (ax, ay), (bx, by) in zip(pl, pl[1:]):
+        seg = math.hypot(bx - ax, by - ay)
+        t = 0.0
+        while seg - t > 1e-6:
+            step = min(left, seg - t)
+            if draw:
+                sx, sy = ax + (bx - ax) * t / seg, ay + (by - ay) * t / seg
+                ex, ey = ax + (bx - ax) * (t + step) / seg, ay + (by - ay) * (t + step) / seg
+                if on <= w * 0.2:                       # "dots": round caps
+                    r = w / 2
+                    d.ellipse((sx - r, sy - r, sx + r, sy + r), fill=color)
+                else:
+                    d.line([(sx, sy), (ex, ey)], fill=color, width=int(w))
+                    r = w / 2
+                    for x, y in ((sx, sy), (ex, ey)):
+                        d.ellipse((x - r, y - r, x + r, y + r), fill=color)
+            t += step
+            left -= step
+            if left <= 1e-6:
+                draw = not draw
+                left = on if draw else off
+        pos += seg
+
+
+def _mid(pl):
+    total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pl, pl[1:]))
+    half, acc = total / 2, 0.0
+    for a, b in zip(pl, pl[1:]):
+        s = math.hypot(b[0] - a[0], b[1] - a[1])
+        if acc + s >= half and s:
+            t = (half - acc) / s
+            return a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        acc += s
+    return pl[len(pl) // 2]
+
+
+def _chip(d, x, y, text, fill, fg, font, pad=10, r=None, anchor='mm', outline=None):
+    tw = d.textlength(text, font=font)
+    bb = font.getbbox('Hg')
+    th = bb[3] - bb[1]
+    w_, h_ = tw + 2 * pad, th + pad * 1.25
+    if anchor == 'mm':
+        box = (x - w_ / 2, y - h_ / 2, x + w_ / 2, y + h_ / 2)
+    else:                                              # 'lt'
+        box = (x, y, x + w_, y + h_)
+    d.rounded_rectangle(box, radius=r if r is not None else h_ / 2, fill=fill, outline=outline, width=2 * SS if outline else 0)
+    d.text(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), text, font=font, fill=fg, anchor='mm')
+    return box
+
+
+def _warn_icon(d, x, y, s, color):
+    """Little warning triangle (the pin of the live map)."""
+    d.ellipse((x - s, y - s, x + s, y + s), fill=color, outline=(255, 255, 255), width=int(s * 0.18))
+    k = s * 0.55
+    d.polygon([(x, y - k * 1.05), (x - k, y + k * 0.75), (x + k, y + k * 0.75)], fill=(255, 255, 255))
+    d.line([(x, y - k * 0.4), (x, y + k * 0.18)], fill=color, width=max(2, int(s * 0.16)))
+    rr = s * 0.08
+    d.ellipse((x - rr, y + k * 0.42 - rr, x + rr, y + k * 0.42 + rr), fill=color)
+
+
+def _clean_stop(n):
+    n = re.sub(r'^Magdeburg,\s*', '', str(n or ''))
+    return re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)\s*$', '', n, flags=re.I)
+
+
+# ---------------------------------------------------------------- the picture
+def render(item, lines, regular=None, tiles=None, now=None, sample=False):
+    from PIL import Image, ImageDraw
+
+    regular = regular or {}
+    keys = [k for k in (item.get('lines') or []) if k in lines or k in regular]
+    closed = [run for runs in (item.get('closed') or {}).values() for run in runs if len(run) >= 1]
+    detour = {k: [r for r in runs if len(r) >= 2] for k, runs in (item.get('detour') or {}).items()}
+    named = item.get('stops') or []
+    pins = item.get('pins') or []
+
+    focus = [p for run in closed for p in run] + [p for runs in detour.values() for r in runs for p in r]
+    focus += [[s['lat'], s['lon']] for s in named] + [[p['lat'], p['lon']] for p in pins]
+    if not focus:                                      # nothing to point at: show the affected lines whole
+        focus = [p for k in keys for sh in (regular.get(k) or lines.get(k, {}).get('shapes') or []) for p in sh]
+    if not focus:
+        focus = [[52.1306, 11.6290]]                   # Magdeburg, Hauptbahnhof
+    z, ox, oy = _frame(focus)
+    core = [p for run in closed for p in run] + [[q['lat'], q['lon']] for q in named] + [[p['lat'], p['lon']] for p in pins]
+    if core and z < 13.5:                              # a long way round: stay at the problem, the line leaves the picture
+        z0, ox0, oy0 = _frame(core)
+        if z0 > z:
+            z, ox, oy = (z0, ox0, oy0) if z0 <= 13.5 else _frame(core, min_span_m=6500)
+
+    def px(p):
+        x, y = _wpx(p[0], p[1], z)
+        return ((x - ox) * SS, (y - oy) * SS)
+
+    box = (-60 * SS, -60 * SS, (W + 60) * SS, (H + 60) * SS)
+
+    def proj(pl):
+        return [r for r in _clip(_thin([px(p) for p in pl], 1.5 * SS), box)]
+
+    base = _base(z, ox, oy, tiles)
+    have_map = base is not None
+    if base is None:
+        base = Image.new('RGB', (W, H), (238, 240, 242))
+    over = Image.new('RGBA', (W * SS, H * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(over)
+
+    # no Stadtplan: all lines in light grey give at least the shape of the city
+    if not have_map:
+        for k, l in lines.items():
+            for sh in l.get('shapes') or []:
+                for r in proj(sh):
+                    _line(d, r, (205, 209, 214, 255), 9 * SS)
+
+    # the other lines: faint, in their colours (like the live map behind the message)
+    for k, l in sorted(lines.items(), key=lambda kv: 0 if kv[1].get('type') == 'bus' else 1):
+        if k in keys:
+            continue
+        c = pin._rgb(l.get('color'))
+        w = (5 if l.get('type') == 'tram' else 3.5) * SS
+        for sh in l.get('shapes') or []:
+            for r in proj(sh):
+                _line(d, r, c + (70,), w)
+
+    # the affected lines on their NORMAL way: white casing, then the colour
+    aff = []
+    for k in keys:
+        l = lines.get(k) or {}
+        segs = regular.get(k) or l.get('shapes') or []
+        c = pin._rgb(l.get('color') or '#64748b')
+        w = (8 if (l.get('type') or k.split(':')[0]) == 'tram' else 6) * SS
+        aff.append((k, l, c, w, [r for sh in segs for r in proj(sh)]))
+    for k, l, c, w, runs in aff:
+        for r in runs:
+            _line(d, r, (255, 255, 255, 235), w + 5 * SS)
+    for k, l, c, w, runs in aff:
+        for r in runs:
+            _line(d, r, c + (255,), w)
+
+    # stops of the affected lines (small white dots)
+    seen = set()
+    for k, l, c, w, runs in aff:
+        for n, la, lo in l.get('stops') or []:
+            x, y = px((la, lo))
+            if not (0 < x < W * SS and 0 < y < H * SS) or (round(x), round(y)) in seen:
+                continue
+            seen.add((round(x), round(y)))
+            rr = 4.2 * SS
+            d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(40, 44, 52, 255), width=int(1.6 * SS))
+
+    # how the line runs NOW: close dots in its colour, from the point where it leaves its normal way
+    # until it is back on it - or up to the edge of the picture. Only what the live timetable really
+    # shows (detour), never guessed.
+    now_ways, now_dots = [], []
+    for k, l, c, w, runs in aff:
+        reg = [q for r in runs for q in _dots(r, 4 * SS)]
+        put = []
+        for run in sorted(detour.get(k) or [], key=len, reverse=True):
+            for r in proj(run):
+                for end in (0, -1):                    # begin exactly on the normal way
+                    x, y = r[end]
+                    if not reg or not (0 < x < W * SS and 0 < y < H * SS):
+                        continue
+                    q = min(reg, key=lambda q: math.hypot(q[0] - x, q[1] - y))
+                    if math.hypot(q[0] - x, q[1] - y) < 45 * SS:
+                        r = [q] + r if end == 0 else r + [q]
+                _line(d, r, tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,), 17 * SS)
+                put += [q for q in _dots(r, 10 * SS)
+                        if all(math.hypot(q[0] - a, q[1] - b) > 8.5 * SS for a, b in put)]
+        for x, y in put:
+            rr = 4 * SS
+            d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=c + (255,))
+        if put:
+            now_ways.append(c)
+            now_dots += put
+
+    # the closed part: a red band with a dotted core
+    for run in closed:
+        for r in proj(run):
+            _line(d, r, RED + (70,), 24 * SS)
+            _line(d, r, (255, 255, 255, 255), 12 * SS)
+            _line(d, r, RED + (255,), 8 * SS, dash=(0.1, 13 * SS))
+        if len(run) == 1:
+            x, y = px(run[0])
+            rr = 12 * SS
+            d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=RED + (255,), outline=(255, 255, 255, 255), width=3 * SS)
+
+    hy_free = 130 * SS                                 # below the head card
+    f_lab = pin._font('Bold', 15 * SS)
+    f_stop = pin._font('SemiBold', 15 * SS)
+    taken = [(x - 6 * SS, y - 6 * SS, x + 6 * SS, y + 6 * SS) for x, y in now_dots]
+
+    # stops on the closed part: not served right now (white dot, red ring)
+    cl_px = [q for run in closed for r in proj(run) for q in r]
+    named_set = {_clean_stop(x.get('name')) for x in named}
+    skipped = []
+    for k, l, c, w, runs in aff:
+        for n, la, lo in l.get('stops') or []:
+            x, y = px((la, lo))
+            if _clean_stop(n) in named_set or not (0 < x < W * SS and 0 < y < H * SS):
+                continue
+            if cl_px and min(math.hypot(x - q[0], y - q[1]) for q in cl_px) < 14 * SS:
+                if all(math.hypot(x - a_, y - b_) > 10 * SS for a_, b_, _ in skipped):
+                    skipped.append((x, y, _clean_stop(n)))
+    for x, y, n in skipped:
+        rr = 6 * SS
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=RED + (255,), width=int(3 * SS))
+        taken.append((x - rr, y - rr, x + rr, y + rr))
+
+    def free(b):
+        return all(b[2] < a or b[0] > c_ or b[3] < bb or b[1] > e for a, bb, c_, e in taken) and \
+            b[0] > 8 * SS and b[2] < (W - 8) * SS and b[1] > (hy_free) and b[3] < (H - 70) * SS
+
+    pcol = RED if item.get('critical') or item.get('kind') in ('accident', 'police') else AMBER
+    for p in pins[:1]:                                 # keep the pin's place free for the labels
+        x, y = px((p['lat'], p['lon']))
+        taken.append((x - 20 * SS, y - 56 * SS, x + 20 * SS, y))
+
+    # labels on the closure / diversion
+    for street, runs in (item.get('closed') or {}).items():
+        long_ = max((r for r in runs if len(r) >= 2), key=len, default=None)
+        if not long_:
+            continue
+        pr = [px(p) for p in long_]
+        x, y = _mid(pr)
+        for dy in (-30, 30, -56, 56):
+            tw = d.textlength(f'Sperrung {street}', font=f_lab)
+            b = (x - tw / 2 - 12 * SS, y + dy * SS - 15 * SS, x + tw / 2 + 12 * SS, y + dy * SS + 15 * SS)
+            if free(b):
+                taken.append(_chip(d, x, y + dy * SS, f'Sperrung {street}' if street else 'Sperrung', RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
+                break
+    for k, runs in detour.items():
+        if not runs:
+            continue
+        r = max(runs, key=len)
+        vis = max(proj(r), key=len, default=None)
+        if not vis:
+            continue
+        x, y = _mid(vis)
+        for dx, dy in ((0, -28), (0, 28), (72, 0), (-72, 0), (72, -26), (-72, 26), (90, 26), (-90, -26)):
+            cx_, cy_ = x + dx * SS, y + dy * SS
+            tw = d.textlength('Umleitung', font=f_lab) / 2 + 11 * SS
+            if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
+                taken.append(_chip(d, cx_, cy_, 'Umleitung', AMBER + (255,), INK, f_lab, pad=11 * SS))
+                break
+
+    # stops the message names: big dots + names
+    for s in named:
+        x, y = px((s['lat'], s['lon']))
+        if not (0 < x < W * SS and 0 < y < H * SS):
+            continue
+        rr = 7 * SS
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=INK + (255,), width=int(3 * SS))
+        taken.append((x - rr, y - rr, x + rr, y + rr))
+    for s in named:
+        x, y = px((s['lat'], s['lon']))
+        name = _clean_stop(s.get('name'))
+        tw = d.textlength(name, font=f_stop)
+        for dx, dy in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34)):
+            b = (x + dx * SS - 3 * SS, y + dy * SS - 16 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
+            if free(b):
+                d.text((x + dx * SS, y + dy * SS), name, font=f_stop, fill=INK + (255,), anchor='ls',
+                       stroke_width=int(4 * SS), stroke_fill=(255, 255, 255, 255))
+                taken.append(b)
+                break
+
+    f_skip = pin._font('Medium', 13.5 * SS)
+    for x, y, name in skipped:
+        tw = d.textlength(name, font=f_skip)
+        for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -16), (-13 - tw / SS, -16)):
+            b = (x + dx * SS - 3 * SS, y + dy * SS - 14 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
+            if free(b):
+                d.text((x + dx * SS, y + dy * SS), name, font=f_skip, fill=(127, 29, 29, 255), anchor='ls',
+                       stroke_width=int(3.5 * SS), stroke_fill=(255, 255, 255, 255))
+                taken.append(b)
+                break
+
+    # line numbers on the affected lines, near the problem
+    f_badge = pin._font('Bold', 17 * SS)
+    for k, l, c, w, runs in aff:
+        txt = str(l.get('short') or k.split(':', 1)[-1])
+        cand = [p for r in runs for p in r[::6] if 0 < p[0] < W * SS and 0 < p[1] < H * SS]
+        fx = [px(p) for p in focus[:40]]
+        cand.sort(key=lambda p: min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in fx) if fx else 0)
+        for (x, y) in cand[6:60] + cand[:6]:
+            bw = max(d.textlength(txt, font=f_badge) + 18 * SS, 36 * SS)
+            b = (x - bw / 2, y - 15 * SS, x + bw / 2, y + 15 * SS)
+            if free(b):
+                d.rounded_rectangle(b, radius=8 * SS, fill=c + (255,), outline=(255, 255, 255, 255), width=int(2.5 * SS))
+                d.text(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), txt, font=f_badge, fill=pin._on(c) + (255,), anchor='mm')
+                taken.append(b)
+                break
+
+    # the pin (kind of problem)
+    for p in pins[:1]:
+        x, y = px((p['lat'], p['lon']))
+        if 0 < x < W * SS and 0 < y < H * SS:
+            _warn_icon(d, x, y - 34 * SS, 17 * SS, pcol + (255,))
+            d.polygon([(x - 7 * SS, y - 20 * SS), (x + 7 * SS, y - 20 * SS), (x, y - 8 * SS)], fill=pcol + (255,))
+
+    # ---- overlays: head, legend, footer
+    f_head = pin._font('Bold', 22 * SS)
+    f_small = pin._font('SemiBold', 14 * SS)
+    f_tiny = pin._font('Medium', 12.5 * SS)
+    # head card: warning icon, kind, line badges, title
+    hx, hy = 18 * SS, 18 * SS
+    kind = KIND_LABEL.get(item.get('kind') or 'other', 'Störung')
+    title = str(item.get('title') or 'Störung')
+    max_w = (W - 36) * SS
+    words, rows = title.split(), ['']
+    for wd in words:                                   # up to two lines
+        t_ = (rows[-1] + ' ' + wd).strip()
+        if d.textlength(t_, font=f_head) <= max_w - 90 * SS or not rows[-1]:
+            rows[-1] = t_
+        elif len(rows) < 2:
+            rows.append(wd)
+        else:
+            rows[-1] = t_
+    rows = [pin._fit(d, r, f_head, max_w - 90 * SS) for r in rows]
+    tw_t = max(d.textlength(r, font=f_head) for r in rows)
+    hh = (84 + 30 * (len(rows) - 1)) * SS
+    badges = []
+    for k in (item.get('lines') or [])[:10]:
+        l = lines.get(k) or {}
+        badges.append((str(l.get('short') or k.split(':', 1)[-1]), pin._rgb(l.get('color') or '#64748b')))
+    bw_sum = sum(max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS) + 6 * SS for t, _ in badges)
+    head_w = max(tw_t + 80 * SS, d.textlength(kind, font=f_small) + 80 * SS + bw_sum)
+    head_w = min(head_w, max_w)
+    d.rounded_rectangle((hx + 2 * SS, hy + 4 * SS, hx + head_w + 2 * SS, hy + hh + 4 * SS), radius=16 * SS, fill=(0, 0, 0, 40))
+    d.rounded_rectangle((hx, hy, hx + head_w, hy + hh), radius=16 * SS, fill=CARD + (248,))
+    _warn_icon(d, hx + 36 * SS, hy + hh / 2, 20 * SS, pcol + (255,))
+    tx = hx + 68 * SS
+    d.text((tx, hy + 28 * SS), kind.upper(), font=f_small, fill=pcol + (255,), anchor='lm')
+    bx = tx + d.textlength(kind.upper(), font=f_small) + 12 * SS
+    for t, c in badges:
+        bw = max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS)
+        if bx + bw > hx + head_w - 12 * SS:
+            break
+        d.rounded_rectangle((bx, hy + 17 * SS, bx + bw, hy + 39 * SS), radius=6 * SS, fill=c + (255,))
+        d.text((bx + bw / 2, hy + 28 * SS), t, font=f_small, fill=pin._on(c) + (255,), anchor='mm')
+        bx += bw + 6 * SS
+    for i, r in enumerate(rows):
+        d.text((tx, hy + (60 + 30 * i) * SS), r, font=f_head, fill=INK + (255,), anchor='lm')
+
+    # legend (bottom left)
+    leg = []
+    if aff:
+        leg.append(('line', aff[0][2], 'Normaler Linienweg'))
+    if closed:
+        leg.append(('closed', RED, 'Sperrung (aktuell)'))
+    if now_ways:
+        leg.append(('detour', now_ways[0], 'So fährt die Linie jetzt'))
+    if named:
+        leg.append(('stop', INK, 'Genannte Haltestelle'))
+    if skipped:
+        leg.append(('skip', RED, 'Haltestelle im Sperrbereich'))
+    if leg:
+        lw = max(d.textlength(t, font=f_small) for _, _, t in leg) + 76 * SS
+        lh = (18 + 26 * len(leg)) * SS
+        lx, ly = 18 * SS, (H - 18) * SS - lh - 34 * SS
+        d.rounded_rectangle((lx, ly, lx + lw, ly + lh), radius=12 * SS, fill=CARD + (240,))
+        for i, (kind_, c, t) in enumerate(leg):
+            yy = ly + (22 + 26 * i) * SS
+            a, b = (lx + 14 * SS, yy), (lx + 50 * SS, yy)
+            if kind_ == 'line':
+                _line(d, [a, b], (255, 255, 255, 255), 12 * SS)
+                _line(d, [a, b], c + (255,), 7 * SS)
+            elif kind_ == 'closed':
+                _line(d, [a, b], RED + (70,), 18 * SS)
+                _line(d, [a, b], (255, 255, 255, 255), 10 * SS)
+                _line(d, [a, b], RED + (255,), 7 * SS, dash=(0.1, 11 * SS))
+            elif kind_ == 'detour':
+                _line(d, [a, b], tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,), 15 * SS)
+                for q in range(5):
+                    x, rr = a[0] + q * 9 * SS, 3.6 * SS
+                    d.ellipse((x - rr, yy - rr, x + rr, yy + rr), fill=c + (255,))
+            else:
+                rr = 6 * SS
+                cx_ = (a[0] + b[0]) / 2
+                d.ellipse((cx_ - rr, yy - rr, cx_ + rr, yy + rr), fill=(255, 255, 255, 255),
+                          outline=(RED if kind_ == 'skip' else INK) + (255,), width=int(2.6 * SS))
+            d.text((lx + 62 * SS, yy), t, font=f_small, fill=INK + (255,), anchor='lm')
+
+    # footer strip: brand + time (left), sources (right)
+    now = now or datetime.datetime.now()
+    left = f"Magdeburg Mobil · Live-Karte · {now.strftime('%d.%m.%Y %H:%M')} Uhr" + ('  ·  BEISPIEL' if sample else '')
+    right = ('Karte © Esri · ' if have_map else '') + 'Daten © OpenStreetMap-Mitwirkende · Meldung: MVB-Verkehrsmelder · inoffiziell'
+    fy0 = (H - 34) * SS
+    d.rectangle((0, fy0, W * SS, H * SS), fill=(17, 24, 39, 222))
+    d.text((18 * SS, fy0 + 17 * SS), left, font=f_small, fill=(255, 255, 255, 255), anchor='lm')
+    d.text(((W - 18) * SS, fy0 + 17 * SS), pin._fit(d, right, f_tiny, (W - 40) * SS - d.textlength(left, font=f_small) - 30 * SS),
+           font=f_tiny, fill=(203, 213, 225, 255), anchor='rm')
+
+    small = over.resize((W, H), Image.LANCZOS)
+    out = base.convert('RGBA')
+    out.alpha_composite(small)
+    buf = io.BytesIO()
+    out.convert('RGB').save(buf, 'PNG', optimize=False)
+    return buf.getvalue()
