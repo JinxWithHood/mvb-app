@@ -52,6 +52,9 @@ def parse(item, line_nums):
                 for n in cur:
                     have = out.setdefault(n, {'served': [], 'skipped': []})[what]
                     have += [x for x in _names(m.group(1)) if x not in have]
+                    some = re.split(r'\b(?:zeitweise|teilweise)\b', m.group(1), maxsplit=1, flags=re.I)
+                    if what == 'served' and len(some) > 1:     # "sowie zeitweise City Carré …": no fixed part of the way
+                        out[n]['sometimes'] = _names(some[1])
     return out
 
 

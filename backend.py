@@ -6304,9 +6304,11 @@ def _build_disruption_map(items):
                 served[k] = a
             if b:
                 skipped[k] = b
+        sometimes = {}
         try:                                           # the message itself lists them: that counts most
             for n, both in noticestops.parse(it, _line_nums).items():
                 k = next((k for k in keys if k.split(':', 1)[1] == n), None)
+                sometimes[k] = {x[0] for x in noticestops.locate(both.get('sometimes') or [], stops)}
                 for what, into in (('served', served), ('skipped', skipped)):
                     if k and both[what]:
                         into[k] = noticestops.locate(both[what], stops)
@@ -6317,7 +6319,7 @@ def _build_disruption_map(items):
             if k.startswith('tram:') and closed and sum(x[1] is None for x in served[k]) <= 1:
                 try:
                     now_ = _fresh_shapes(lines.get(k) or {})
-                    way = plannedway.plan(routesnap.tram_graph(net), [s['pts'] for s in now_], [x[1:3] for x in served[k] if x[1] is not None],
+                    way = plannedway.plan(routesnap.tram_graph(net), [s['pts'] for s in now_], [x[1:3] for x in served[k] if x[1] is not None and x[0] not in sometimes.get(k, ())],
                                           [r for rs_ in closed.values() for r in rs_ if len(r) > 1])
                     if way:
                         planned[k] = way

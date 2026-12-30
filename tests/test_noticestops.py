@@ -20,6 +20,9 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual(got['3']['served'], ['Westringbrücke', 'Jordanstraße', 'Halberstädter Straße/Leipziger Straße'])
         self.assertEqual(got['9'], {'served': [], 'skipped': ['Leipziger Straße', 'Am Fuchsberg']})
         self.assertNotIn('40', got)
+        ten = ns.parse({'title': 'Linie 10', 'desc': 'Zusätzlich bediente Haltestellen:AMO / Steubenallee, Planckstraße sowie zeitweise City Carré und Hauptbahnhof.'}, b._line_nums)['10']
+        self.assertEqual(ten['served'], ['AMO/Steubenallee', 'Planckstraße', 'City Carré', 'Hauptbahnhof'])
+        self.assertEqual(ten['sometimes'], ['City Carré', 'Hauptbahnhof'])
         stops = {'Haeckelstr./Museum': (1, 2), 'Hasselbachplatz (Tram/Bus)': (3, 4), 'Leipziger Str./Halberstädter Str.': (5, 6)}
         self.assertEqual(ns.locate(['Haeckelstraße / Museum', 'Hasselbachplatz', 'Halberstädter Straße/Leipziger Straße', 'Leipziger Straße', 'Neu'], stops),
                          [['Haeckelstr./Museum', 1, 2], ['Hasselbachplatz (Tram/Bus)', 3, 4], ['Leipziger Str./Halberstädter Str.', 5, 6], ['Neu', None, None]])
