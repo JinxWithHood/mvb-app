@@ -3,6 +3,7 @@
 Routen: /api/disruptions, /api/disruptions/check, /api/news, /api/news/article
 (aus backend.py ausgelagert, unverändertes Verhalten).
 """
+import noticestops
 import datetime
 import hashlib
 import html
@@ -56,7 +57,7 @@ def get_disruptions():
             desc = ""
             if content_div:
                 paragraphs = content_div.find_all('p')
-                desc = "\n".join(p.get_text(strip=True) for p in paragraphs)
+                desc = noticestops.spaced("\n".join(p.get_text(strip=True) for p in paragraphs))
 
             # Extract affected lines from category tags
             lines = []

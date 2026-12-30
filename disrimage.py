@@ -188,6 +188,22 @@ def _line(d, pl, color, w, dash=None):
         pos += seg
 
 
+class _Grid:
+    """Which labels have a point within `near` pixels? (hash grid)"""
+
+    def __init__(self, near):
+        self.near, self.cells = near, {}
+
+    def add(self, pts, label):
+        for q in pts:
+            self.cells.setdefault((int(q[0] // self.near), int(q[1] // self.near)), []).append((q[0], q[1], label))
+
+    def at(self, q):
+        gx, gy, n2 = int(q[0] // self.near), int(q[1] // self.near), self.near ** 2
+        return {c for i in (-1, 0, 1) for j in (-1, 0, 1) for a, b, c in self.cells.get((gx + i, gy + j), ())
+                if (q[0] - a) ** 2 + (q[1] - b) ** 2 < n2}
+
+
 def _mid(pl):
     total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pl, pl[1:]))
     half, acc = total / 2, 0.0
@@ -294,12 +310,99 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         c = pin._rgb(l.get('color') or '#64748b')
         w = (8 if (l.get('type') or k.split(':')[0]) == 'tram' else 6) * SS
         aff.append((k, l, c, w, [r for sh in segs for r in proj(sh)]))
+    lcol = {k: c for k, l, c, w, runs in aff}
+    mpp = 156543.03 * math.cos(math.radians(52.12)) / 2 ** z / SS      # metres per (big) pixel
+    cl_pts = [px(p) for run in closed for p in run]
+
+    # the part of its normal way a line does NOT use right now (compared with the live route;
+    # only stretches that belong to this diversion / closure)
+    off = {}
+    for k, l, c, w, runs in aff:
+        if k not in regular or not detour.get(k):
+            continue
+        live = _Grid(max(25 / mpp, 5 * SS))
+        for sh in l.get('shapes') or []:
+            for r in proj(sh):
+                live.add(_dots(r, live.near / 2), k)
+        if not live.cells:
+            continue
+        ends = [px(run[e]) for run in detour[k] for e in (0, -1)]
+        gone = off[k] = _Grid(6 * SS)
+        for r in runs:
+            cur = []
+            for q in _dots(r, 3 * SS) + [None]:
+                if q and not live.at(q):
+                    cur.append(q)
+                    continue
+                if len(cur) > 3 and (
+                        any(math.hypot(e[0] - g[0], e[1] - g[1]) < 200 / mpp for e in ends for g in (cur[0], cur[-1]))
+                        or any(math.hypot(e[0] - g[0], e[1] - g[1]) < 40 / mpp for e in cl_pts for g in cur[::3])):
+                    gone.add(cur, k)
+                cur = []
+
+    # how the lines run NOW: from the point where a line leaves its normal way until it is back on it -
+    # or up to the edge of the picture. Only what the live timetable really shows (detour), never guessed.
+    # Lines that share a way round share its dots: the colours take turns.
+    glow = tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,)
+    now_dots, taken_dots = [], _Grid(8.5 * SS)          # now_dots: [x, y, [lines]]
+    round_ = _Grid(9 * SS)
+    for k, l, c, w, runs in aff:
+        reg = [q for r in runs for q in _dots(r, 4 * SS)]
+        for run in sorted(detour.get(k) or [], key=len, reverse=True):
+            for r in proj(run):
+                for end in (0, -1):                    # begin exactly on the normal way
+                    x, y = r[end]
+                    if not reg or not (0 < x < W * SS and 0 < y < H * SS):
+                        continue
+                    q = min(reg, key=lambda q: math.hypot(q[0] - x, q[1] - y))
+                    if math.hypot(q[0] - x, q[1] - y) < 45 * SS:
+                        r = [q] + r if end == 0 else r + [q]
+                _line(d, r, glow, 17 * SS)
+                round_.add(_dots(r, 4 * SS), k)
+                for q in _dots(r, 10 * SS):
+                    hits = taken_dots.at(q)
+                    for i in hits:
+                        if k not in now_dots[i][2]:
+                            now_dots[i][2].append(k)
+                    if not hits:
+                        taken_dots.add([q], len(now_dots))
+                        now_dots.append([q[0], q[1], [k]])
+
+    # the normal ways: line colour (several lines on one track: coloured stripes in turn), red where
+    # none of the affected lines runs at the moment
+    where = _Grid(max(12 / mpp, 5 * SS))
     for k, l, c, w, runs in aff:
         for r in runs:
-            _line(d, r, (255, 255, 255, 235), w + 5 * SS)
+            where.add(_dots(r, 4 * SS), k)
+    unused, pieces = [], []
     for k, l, c, w, runs in aff:
         for r in runs:
-            _line(d, r, c + (255,), w)
+            cur, state = [], None
+            for q in _dots(r, 3 * SS) + [None]:
+                new = None
+                if q:
+                    here = [o for o in lcol if o in where.at(q)]
+                    if here and here[0] == k:          # the first line draws for all of them
+                        on = tuple(o for o in here if not (o in off and off[o].at(q)))
+                        new = on or (None if round_.at(q) - set(here) else ('red',))
+                if new != state:
+                    if state and len(cur) > 1:
+                        pieces.append((state, cur, w))
+                    cur, state = cur[-1:], new
+                if q:
+                    cur.append(q)
+    for state, cur, w in pieces:
+        _line(d, cur, (255, 255, 255, 235), w + 5 * SS)
+    for state, cur, w in pieces:
+        if state == ('red',):
+            _line(d, cur, RED + (255,), w)
+            unused += cur
+        elif len(state) == 1:
+            _line(d, cur, lcol[state[0]] + (255,), w)
+        else:
+            _line(d, cur, lcol[state[0]] + (255,), w)
+            for n, a in enumerate(range(0, len(cur) - 1, 9)):
+                d.line(cur[a:a + 10], fill=lcol[state[n % len(state)]] + (255,), width=int(w), joint='curve')
 
     # stops of the affected lines (small white dots)
     seen = set()
@@ -312,72 +415,12 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             rr = 4.2 * SS
             d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(40, 44, 52, 255), width=int(1.6 * SS))
 
-    # the part of the normal way the line does NOT use right now: red instead of the line colour.
-    # Compared with the live route; only stretches that belong to this diversion / closure.
-    mpp = 156543.03 * math.cos(math.radians(52.12)) / 2 ** z / SS      # metres per (big) pixel
-    cl_pts = [px(p) for run in closed for p in run]
-    unused = []
-    for k, l, c, w, runs in aff:
-        if k not in regular or not detour.get(k):
-            continue
-        near = max(25 / mpp, 5 * SS)
-        grid = {}
-        for sh in l.get('shapes') or []:
-            for r in proj(sh):
-                for q in _dots(r, near / 2):
-                    grid.setdefault((int(q[0] // near), int(q[1] // near)), []).append(q)
-        if not grid:
-            continue
-
-        def used(q):
-            gx, gy = int(q[0] // near), int(q[1] // near)
-            return any(math.hypot(q[0] - a_, q[1] - b_) < near for i in (-1, 0, 1) for j in (-1, 0, 1)
-                       for a_, b_ in grid.get((gx + i, gy + j), ()))
-
-        ends = [px(run[e]) for run in detour[k] for e in (0, -1)]
-        for r in runs:
-            cur = []
-            for q in _dots(r, 3 * SS) + [None]:
-                if q and not used(q):
-                    cur.append(q)
-                    continue
-                if len(cur) > 3 and (
-                        any(math.hypot(e[0] - g[0], e[1] - g[1]) < 200 / mpp for e in ends for g in (cur[0], cur[-1]))
-                        or any(math.hypot(e[0] - g[0], e[1] - g[1]) < 40 / mpp for e in cl_pts for g in cur[::3])):
-                    _line(d, cur, (255, 255, 255, 255), w + 5 * SS)
-                    _line(d, cur, RED + (255,), w)
-                    unused += cur
-                cur = []
-
-    for x, y in seen if unused else ():
-        rr = 4.2 * SS
-        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(40, 44, 52, 255), width=int(1.6 * SS))
-
-    # how the line runs NOW: close dots in its colour, from the point where it leaves its normal way
-    # until it is back on it - or up to the edge of the picture. Only what the live timetable really
-    # shows (detour), never guessed.
-    now_ways, now_dots = [], []
-    for k, l, c, w, runs in aff:
-        reg = [q for r in runs for q in _dots(r, 4 * SS)]
-        put = []
-        for run in sorted(detour.get(k) or [], key=len, reverse=True):
-            for r in proj(run):
-                for end in (0, -1):                    # begin exactly on the normal way
-                    x, y = r[end]
-                    if not reg or not (0 < x < W * SS and 0 < y < H * SS):
-                        continue
-                    q = min(reg, key=lambda q: math.hypot(q[0] - x, q[1] - y))
-                    if math.hypot(q[0] - x, q[1] - y) < 45 * SS:
-                        r = [q] + r if end == 0 else r + [q]
-                _line(d, r, tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,), 17 * SS)
-                put += [q for q in _dots(r, 10 * SS)
-                        if all(math.hypot(q[0] - a, q[1] - b) > 8.5 * SS for a, b in put)]
-        for x, y in put:
-            rr = 4 * SS
-            d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=c + (255,))
-        if put:
-            now_ways.append(c)
-            now_dots += put
+    for i, (x, y, ks) in enumerate(now_dots):
+        rr = 4 * SS
+        if where.at((x, y)) and not any(o in off and off[o].at((x, y)) for o in where.at((x, y))):
+            d.ellipse((x - rr - 2 * SS, y - rr - 2 * SS, x + rr + 2 * SS, y + rr + 2 * SS), fill=(255, 255, 255, 255))
+        ks = [o for o in lcol if o in ks]
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=lcol[ks[i % len(ks)]] + (255,))
 
     # the closed part: a red band with a dotted core
     for run in closed:
@@ -393,7 +436,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     hy_free = 130 * SS                                 # below the head card
     f_lab = pin._font('Bold', 15 * SS)
     f_stop = pin._font('SemiBold', 15 * SS)
-    taken = [(x - 6 * SS, y - 6 * SS, x + 6 * SS, y + 6 * SS) for x, y in now_dots]
+    taken = [(x - 6 * SS, y - 6 * SS, x + 6 * SS, y + 6 * SS) for x, y, _ in now_dots]
 
     # stops on the closed part: not served right now (white dot, red ring)
     cl_px = [q for run in closed for r in proj(run) for q in r]
@@ -408,9 +451,26 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 if all(math.hypot(x - a_, y - b_) > 10 * SS for a_, b_, _ in skipped):
                     skipped.append((x, y, _clean_stop(n)))
     # better than looking at the map: what the live trips say (served on the way round / left out)
-    sv = {_clean_stop(t[0]): px(t[1:3]) for k in keys for t in (item.get('served') or {}).get(k) or []}
-    sk = {_clean_stop(t[0]): px(t[1:3]) for k in keys for t in (item.get('skipped') or {}).get(k) or []}
+    sv = {_clean_stop(t[0]): px(t[1:3]) for k in keys for t in (item.get('served') or {}).get(k) or [] if t[1] is not None}
+    sk = {_clean_stop(t[0]): px(t[1:3]) for k in keys for t in (item.get('skipped') or {}).get(k) or [] if t[1] is not None}
     sk = {n: p for n, p in sk.items() if n not in sv}  # another line may still call there
+    # left out by one line, but another affected line still stops there: say which one is missing
+    partly = {}
+    ways_ = {k: _Grid(40 / mpp) for k in lcol}
+    for k, g_ in ways_.items():
+        for sh in (lines.get(k) or {}).get('shapes') or []:
+            for r in proj(sh):
+                g_.add(_dots(r, 20 / mpp), k)
+    lacks = {}
+    for k in lcol:
+        for t in (item.get('skipped') or {}).get(k) or []:
+            lacks.setdefault(_clean_stop(t[0]), []).append(k)
+    for n, p in sk.items():
+        without = lacks.get(n) or []
+        still = [k for k, g_ in ways_.items() if k not in without and g_.at(p)
+                 and any(_clean_stop(t[0]) == n for t in (lines.get(k) or {}).get('stops') or [])]
+        if still:
+            partly[n] = 'ohne ' + ', '.join(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]) for k in without)
     inside = lambda p: 0 < p[0] < W * SS and 0 < p[1] < H * SS
     if sv or sk:
         skipped = [(p[0], p[1], n) for n, p in sk.items() if inside(p) and n not in named_set]
@@ -421,7 +481,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         taken.append((x - rr, y - rr, x + rr, y + rr))
     for x, y, n in skipped:
         rr = 6 * SS
-        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=RED + (255,), width=int(3 * SS))
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(AMBER if n in partly else RED) + (255,), width=int(3 * SS))
         taken.append((x - rr, y - rr, x + rr, y + rr))
 
     def free(b):
@@ -453,11 +513,12 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             continue
         rr = 7 * SS
         d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), width=int(3 * SS),
-                  outline=(GREEN if _clean_stop(s.get('name')) in sv else RED if _clean_stop(s.get('name')) in sk else INK) + (255,))
+                  outline=(GREEN if _clean_stop(s.get('name')) in sv else AMBER if _clean_stop(s.get('name')) in partly else RED if _clean_stop(s.get('name')) in sk else INK) + (255,))
         taken.append((x - rr, y - rr, x + rr, y + rr))
     for s in named:
         x, y = px((s['lat'], s['lon']))
         name = _clean_stop(s.get('name'))
+        name += f' ({partly[name]})' if name in partly else ''
         tw = d.textlength(name, font=f_stop)
         for dx, dy in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34)):
             b = (x + dx * SS - 3 * SS, y + dy * SS - 16 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
@@ -467,32 +528,52 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 taken.append(b)
                 break
 
-    for x, y, name, col in [(*t, (20, 83, 45)) for t in served] + [(*t, (127, 29, 29)) for t in skipped]:
-        f_skip = pin._font('SemiBold' if col[1] > 80 else 'Medium', (14.5 if col[1] > 80 else 13.5) * SS)
+    for x, y, name, ink in [(*t, (20, 83, 45)) for t in served] + [(*t, (127, 29, 29)) for t in skipped]:
+        name += f' ({partly[name]})' if name in partly else ''
+        f_skip = pin._font('SemiBold' if ink[1] > 80 else 'Medium', (14.5 if ink[1] > 80 else 13.5) * SS)
         tw = d.textlength(name, font=f_skip)
         for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -14), (-13 - tw / SS, -14), (13, 24), (-13 - tw / SS, 24),
                        (-tw / SS / 2, 30), (-tw / SS / 2, -20), (27, 5), (-27 - tw / SS, 5), (27, -14), (-27 - tw / SS, -14)):
             b = (x + dx * SS - 3 * SS, y + dy * SS - 14 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
             if free(b):
-                d.text((x + dx * SS, y + dy * SS), name, font=f_skip, fill=col + (255,), anchor='ls',
+                d.text((x + dx * SS, y + dy * SS), name, font=f_skip, fill=ink + (255,), anchor='ls',
                        stroke_width=int(3.5 * SS), stroke_fill=(255, 255, 255, 255))
                 taken.append(b)
                 break
 
-    # 'Umleitung' chip
-    for k, runs in detour.items():
-        if not runs:
+    # 'Umleitung' chip with the numbers of the lines that go this way
+    f_no = pin._font('Bold', 14 * SS)
+    ways = {}
+    for x, y, ks in now_dots:
+        if 0 < x < W * SS and hy_free < y < (H - 70) * SS:
+            ways.setdefault(tuple(o for o in lcol if o in ks), []).append((x, y))
+    for ks, pts in sorted(ways.items(), key=lambda kv: -len(kv[1])):
+        if len(pts) < 8:
             continue
-        r = max(runs, key=len)
-        vis = max(proj(r), key=len, default=None)
-        if not vis:
-            continue
-        x, y = _mid(vis)
-        for dx, dy in ((0, -28), (0, 28), (72, 0), (-72, 0), (72, -26), (-72, 26), (90, 26), (-90, -26)):
-            cx_, cy_ = x + dx * SS, y + dy * SS
-            tw = d.textlength('Umleitung', font=f_lab) / 2 + 11 * SS
-            if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
-                taken.append(_chip(d, cx_, cy_, 'Umleitung', AMBER + (255,), INK, f_lab, pad=11 * SS))
+        nos = [str((lines.get(o) or {}).get('short') or o.split(':', 1)[-1]) for o in ks]
+        bws = [max(d.textlength(t, font=f_no) + 12 * SS, 25 * SS) for t in nos]
+        lab_w = d.textlength('Umleitung', font=f_lab)
+        full = lab_w + 20 * SS + sum(bws) + 4 * SS * len(bws)
+        done = False
+        for part in (.5, .35, .65, .2, .8):
+            x, y = pts[int((len(pts) - 1) * part)]
+            for dx, dy in ((0, -30), (0, 30), (full / SS / 2 + 16, 0), (-full / SS / 2 - 16, 0), (full / SS / 2 + 16, -26),
+                           (-full / SS / 2 - 16, 26), (full / SS / 2 + 16, 26), (-full / SS / 2 - 16, -26)):
+                cx_, cy_ = x + dx * SS, y + dy * SS
+                b = (cx_ - full / 2, cy_ - 16 * SS, cx_ + full / 2, cy_ + 16 * SS)
+                if not free(b):
+                    continue
+                d.rounded_rectangle(b, radius=16 * SS, fill=AMBER + (255,), outline=(255, 255, 255, 255), width=int(1.6 * SS))
+                d.text((b[0] + 11 * SS, cy_), 'Umleitung', font=f_lab, fill=INK + (255,), anchor='lm')
+                bx = b[0] + 16 * SS + lab_w
+                for o, t, bw in zip(ks, nos, bws):
+                    d.rounded_rectangle((bx, cy_ - 11 * SS, bx + bw, cy_ + 11 * SS), radius=6 * SS, fill=lcol[o] + (255,))
+                    d.text((bx + bw / 2, cy_), t, font=f_no, fill=pin._on(lcol[o]) + (255,), anchor='mm')
+                    bx += bw + 4 * SS
+                taken.append(b)
+                done = True
+                break
+            if done:
                 break
 
     # line numbers on the affected lines, near the problem
@@ -503,6 +584,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         fx = [px(p) for p in focus[:40]]
         if unused:                                     # the number belongs on the part in the line's colour
             cand = [p for p in cand if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 24 * SS for q in unused[::3])] or cand
+        if cl_px:                                      # and never on the closed part
+            cand = [p for p in cand if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 34 * SS for q in cl_px)] or cand
         cand.sort(key=lambda p: min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in fx) if fx else 0)
         for (x, y) in cand[4:90] + cand[:4]:
             bw = max(d.textlength(txt, font=f_badge) + 18 * SS, 36 * SS)
@@ -567,18 +650,23 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     # legend (bottom left)
     leg = []
     if aff:
-        leg.append(('line', aff[0][2], 'Normaler Linienweg'))
+        leg.append(('line', [c for _, _, c, _, r in aff if r][:3] or [aff[0][2]], 'Normaler Linienweg'))
     if unused:
-        leg.append(('line', RED, 'Hier fährt sie gerade nicht'))
+        leg.append(('line', [RED], 'Hier fährt sie gerade nicht' if len(aff) == 1 else 'Hier fährt gerade keine davon'))
     if closed:
         st = str(item.get('starts') or '')
         leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)'))
-    if now_ways:
-        leg.append(('detour', now_ways[0], 'So fährt die Linie jetzt'))
+    if now_dots:
+        nc = [lcol[k] for k in lcol if any(k in q[2] for q in now_dots)]
+        leg.append(('detour', nc, 'So fährt die Linie jetzt' if len(nc) == 1 else 'So fahren die Linien jetzt'))
     if sv:
-        leg.append(('served', GREEN, 'Halt auf der Umleitung'))
-    if sk:
+        leg.append(('served', GREEN, 'Halt auf der Umleitung' if now_dots else 'Zusätzlicher Halt'))
+    if partly:
+        leg.append(('skip', AMBER, 'Halt nur für manche Linien'))
+    if any(n not in partly for n in sk):
         leg.append(('skip', RED, 'Halt entfällt'))
+    elif sk:
+        pass
     elif skipped:
         leg.append(('skip', RED, 'Haltestelle im Sperrbereich'))
     if any(_clean_stop(q.get('name')) not in sv and _clean_stop(q.get('name')) not in sk for q in named):
@@ -593,7 +681,9 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             a, b = (lx + 14 * SS, yy), (lx + 50 * SS, yy)
             if kind_ == 'line':
                 _line(d, [a, b], (255, 255, 255, 255), 12 * SS)
-                _line(d, [a, b], c + (255,), 7 * SS)
+                for q, cc in enumerate(c):
+                    span = (b[0] - a[0]) / len(c)
+                    _line(d, [(a[0] + q * span, yy), (a[0] + (q + 1) * span, yy)], cc + (255,), 7 * SS)
             elif kind_ == 'closed':
                 _line(d, [a, b], RED + (70,), 18 * SS)
                 _line(d, [a, b], (255, 255, 255, 255), 10 * SS)
@@ -602,7 +692,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 _line(d, [a, b], tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,), 15 * SS)
                 for q in range(5):
                     x, rr = a[0] + q * 9 * SS, 3.6 * SS
-                    d.ellipse((x - rr, yy - rr, x + rr, yy + rr), fill=c + (255,))
+                    d.ellipse((x - rr, yy - rr, x + rr, yy + rr), fill=c[q % len(c)] + (255,))
             else:
                 rr = 6 * SS
                 cx_ = (a[0] + b[0]) / 2

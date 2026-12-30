@@ -1,0 +1,42 @@
+import unittest
+
+import noticestops as ns
+
+DESC = """Linien 3, 9, 10, N3, N4, N5 und SEV 40:Vom 11.01. bis 07.02.2027 finden in der Hallischen Straße Arbeiten zum Neubau der DB-Brücke statt. Es gilt folgende Linienführung:
+Linie 3:Verkehrt über Europaring, Südring und Halberstädter Straße zur Leipziger Chaussee.
+Nicht bediente Haltestellen:Friesenstraße, Haeckelstraße / Museum und Hasselbachplatz.
+Zusätzlich bediente Haltestellen:Westringbrücke, Jordanstraße sowie Halberstädter Straße / Leipziger Straße (in Fahrtrichtung Olvenstedt auf der Halberstädter Straße).
+Linie 9:Verkehrt über Schönebecker Straße und Warschauer Straße.
+Nicht bediente Haltestellen:Leipziger Straße und Am Fuchsberg.
+Schienenersatzverkehr (SEV 40):Verkehrt zwischen Sudenburg und Hauptbahnhof / Willy-Brandt-Platz."""
+MSG = {'id': 'h', 'title': 'Linien 3, 9, 10, N3, N4, N5 und SEV 40: Umleitung wegen Bauarbeiten', 'desc': DESC, 'time': '30.12.2026, 15:35 Uhr', 'lines': []}
+
+
+class NoticeStops(unittest.TestCase):
+    def test_lists_per_line(self):
+        import backend as b
+        got = ns.parse(MSG, b._line_nums)
+        self.assertEqual(got['3']['skipped'], ['Friesenstraße', 'Haeckelstraße/Museum', 'Hasselbachplatz'])
+        self.assertEqual(got['3']['served'], ['Westringbrücke', 'Jordanstraße', 'Halberstädter Straße/Leipziger Straße'])
+        self.assertEqual(got['9'], {'served': [], 'skipped': ['Leipziger Straße', 'Am Fuchsberg']})
+        self.assertNotIn('40', got)
+        stops = {'Haeckelstr./Museum': (1, 2), 'Hasselbachplatz (Tram/Bus)': (3, 4), 'Leipziger Str./Halberstädter Str.': (5, 6)}
+        self.assertEqual(ns.locate(['Haeckelstraße / Museum', 'Hasselbachplatz', 'Halberstädter Straße/Leipziger Straße', 'Leipziger Straße', 'Neu'], stops),
+                         [['Haeckelstr./Museum', 1, 2], ['Hasselbachplatz (Tram/Bus)', 3, 4], ['Leipziger Str./Halberstädter Str.', 5, 6], ['Neu', None, None]])
+
+    def test_real_message_is_understood(self):
+        import datetime
+        import backend as b
+        import normalways as nw
+        self.assertEqual([s for s, r in b._streets_in(MSG) if r == 'closed'], ['Hallische Straße'])
+        self.assertEqual(b._disr_line_keys(MSG, {'tram:3', 'tram:9', 'tram:10'})[:3], ['tram:3', 'tram:9', 'tram:10'])
+        old = {'title': 'Linien 72 und N9', 'time': '05.06.2026, 09:13 Uhr', 'desc': 'Linien 72 und N9:Ab Montag, den 8. Juni, kommt es zu einer Umleitung.'}
+        self.assertEqual(nw.start_date(old, datetime.date(2026, 12, 30)), datetime.date(2026, 6, 8))   # not next year
+
+    def test_spacing_change_is_no_update(self):
+        import discord_feed as df
+        self.assertEqual(df._norm_desc('SEV 40:Vom 11.01.'), df._norm_desc('SEV 40: Vom 11.01.'))
+
+
+if __name__ == '__main__':
+    unittest.main()

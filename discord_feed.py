@@ -38,7 +38,7 @@ def _similar(a, b):
 
 
 def _norm_desc(t):
-    return re.sub(r'\s+', ' ', (t or '')).strip().lower()
+    return re.sub(r'\s+', '', (t or '')).lower()
 
 
 def _slim(it):
@@ -127,7 +127,7 @@ class Feed:
                     self._add('done', it, now)
                 elif not done and rec['done']:         # "erledigt" was taken back
                     self._add('new', it, now)
-                elif not done and _norm_desc(it.get('desc')) != rec.get('desc') and now - rec.get('upd', 0) > UPDATE_GAP:
+                elif not done and _norm_desc(it.get('desc')) != _norm_desc(rec.get('desc')) and now - rec.get('upd', 0) > UPDATE_GAP:
                     self._add('update', it, now)
                     rec['upd'] = now
                 elif not done and it.get('detour') and not (rec.get('item') or {}).get('detour') and not rec.get('way'):
@@ -263,9 +263,9 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
                         + ([f"bis {de(it['until'])}"] if it.get('until') else []))
         fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
     if it.get('served'):
-        fields.append({'name': '🟢 Wird auf der Umleitung angefahren', 'value': _stop_text(it['served'], meta), 'inline': False})
+        fields.append({'name': '🟢 Zusätzliche Halte', 'value': _stop_text(it['served'], meta), 'inline': False})
     if it.get('skipped'):
-        fields.append({'name': '🔴 Wird gerade nicht angefahren', 'value': _stop_text(it['skipped'], meta), 'inline': False})
+        fields.append({'name': '🔴 Halte entfallen', 'value': _stop_text(it['skipped'], meta), 'inline': False})
     emb = {'title': _clip(head + title, 256), 'description': _clip(it.get('desc') or '', 1800) or None,
            'color': BLUE if kind == 'update' else (RED if crit else AMBER), 'fields': fields,
            'image': {'url': f'attachment://{image_name}'}, 'footer': footer, 'timestamp': ts}

@@ -5969,7 +5969,8 @@ _NOT_A_STREET = {'die', 'der', 'das', 'diese', 'dieser', 'eine', 'ein', 'wegen',
                  'betroffene', 'gesperrte', 'gesperrten', 'genannte', 'genannten', 'unsere', 'unseren'}
 _GENERIC_STREETS = {'einbahnstraße', 'hauptverkehrsstraße', 'nebenstraße', 'umleitungsstrecke', 'ersatzhaltestelle', 'fahrweg',
                     'eisenbahnbrücke', 'bahnbrücke', 'straßenbrücke', 'eisenbahnüberführung', 'linienweg', 'umweg', 'rückweg', 'hinweg', 'fußweg', 'radweg', 'gehweg', 'stadtring', 'bahnsteig'}
-_CLOSED_WORDS = re.compile(r'sperr|einbahnstraße|nur (?:noch )?in (?:eine|einer) richtung|baustelle|bauarbeit|unfall|havarie|blockier|nicht befahrbar|nicht passierbar|'
+_CLOSED_WORDS = re.compile(r'sperr|\barbeiten\b|neubau|erneuer|'
+                           r'einbahnstraße|nur (?:noch )?in (?:eine|einer) richtung|baustelle|bauarbeit|unfall|havarie|blockier|nicht befahrbar|nicht passierbar|'
                            r'polizeieinsatz|feuerwehr|gleisarbeit|fahrleitung|weichen|veranstaltung|demonstration|einsatz', re.I)
 _DETOUR_BEFORE = re.compile(r'(über|via|durch|entlang|umgeleitet|umleitung|ersatzweise|stattdessen)\b[^.]{0,25}$', re.I)
 _BOUND_BEFORE = re.compile(r'(zwischen|bis|ab|höhe|kreuzung|einmündung|ecke|abzweig)\b[^.,]{0,30}$|zwischen\b[^.,]{0,60}\bund\s+(?:der|dem|den|die)?\s*$', re.I)
@@ -5998,7 +5999,7 @@ def _streets_in(item):
     """[(street, role)] – role 'closed' (where the problem is), 'bound' (start/end of the closed part),
     'detour' (named as the way round) or 'other'."""
     title = item.get('title') or ''
-    text = f"{title}. {item.get('desc') or ''}"
+    text = f"{title}. {noticestops.spaced(item.get('desc'))}"
     rank = {'closed': 3, 'bound': 2, 'detour': 1, 'other': 0}
     out = {}
     for sent in re.split(r'(?<=[.!?;:])\s+|\n+', text):
@@ -6303,6 +6304,14 @@ def _build_disruption_map(items):
                 served[k] = a
             if b:
                 skipped[k] = b
+        try:                                           # the message itself lists them: that counts most
+            for n, both in noticestops.parse(it, _line_nums).items():
+                k = next((k for k in keys if k.split(':', 1)[1] == n), None)
+                for what, into in (('served', served), ('skipped', skipped)):
+                    if k and both[what]:
+                        into[k] = noticestops.locate(both[what], stops)
+        except Exception as ex:
+            print(f"[WARN] Halte aus der Meldung: {ex}")
         out.append({'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
@@ -6354,6 +6363,7 @@ def _disruptions_changed(before, after):
 # ---------------------------------------------------------------------------
 import discord_feed as _dfeed
 import normalways
+import noticestops
 
 _discord = _dfeed.Feed(lambda: _kv_get('discord:feed'), lambda st: _kv_set('discord:feed', st))
 _tile_cache = {}

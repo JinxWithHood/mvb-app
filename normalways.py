@@ -43,10 +43,19 @@ def end_date(item, today):
     for text in (item.get('title'), item.get('desc')):
         for sent in _sentences(text):
             m = _END.search(sent)
-            d = _date(m, today) if m else None
+            d = _date(m, _ref(item, today)) if m else None
             if d:
                 return d
     return None
+
+
+def _ref(item, today):
+    """Dates without a year are meant from the day the message was written ("05.06.2026, 09:13 Uhr")."""
+    m = re.match(r'\s*(\d{1,2})\.(\d{1,2})\.(\d{4})', str(item.get('time') or ''))
+    try:
+        return datetime.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else today
+    except ValueError:
+        return today
 
 
 def start_date(item, today):
@@ -56,7 +65,7 @@ def start_date(item, today):
             m = _START.search(sent)
             if not m or (_BACK.search(sent) and not re.search(r'gesperrt|sperrung', sent, re.I)):
                 continue
-            d = _date(m, today)
+            d = _date(m, _ref(item, today))
             if d:
                 return d
     return None
