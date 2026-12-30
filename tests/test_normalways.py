@@ -30,6 +30,18 @@ class WaysTest(unittest.TestCase):
             self.assertEqual(nw.start_date({'title': text}, t), D(2027, 1, 11), text)
         self.assertIsNone(nw.start_date({'title': 'Unfall', 'desc': 'ab 11 Uhr, bis 05.02.'}, t))
 
+    def test_real_message(self):
+        import backend as b
+        t = D(2026, 12, 30)
+        m = {'title': 'Linien 3, 9, 10, N3, N4, N5 und SEV 40: Umleitung wegen Bauarbeiten', 'lines': [],
+             'desc': 'Vom 11.01. bis 07.02.2027 ist die Hallische Straße wegen des Neubaus der DB-Brücke gesperrt.\n'
+                     'Linie 9: über Schönebecker Straße und Warschauer Straße.'}
+        self.assertEqual((nw.start_date(m, t), nw.end_date(m, t)), (D(2027, 1, 11), D(2027, 2, 7)))
+        self.assertEqual([s for s, r in b._streets_in(m) if r == 'closed'], ['Hallische Straße'])
+        self.assertEqual(b._disr_line_keys(m, {'tram:3', 'tram:9', 'tram:10'})[:3], ['tram:3', 'tram:9', 'tram:10'])
+        self.assertEqual(nw.end_date({'desc': 'Die Änderung gilt bis voraussichtlich 12. März 2027.'}, t), D(2027, 3, 12))
+        self.assertIsNone(nw.start_date({'desc': 'Umleitung wegen Bauarbeiten. Ab 5. Januar fährt die Linie wieder normal.'}, t))
+
     def test_base_is_from_before_the_start(self):
         st = {}
         way = lambda x: {'tram:9': [{'pts': [[x, 1], [x, 2]], 'st': [['A', x, 1, 0]]}]}

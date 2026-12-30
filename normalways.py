@@ -17,22 +17,48 @@ _WD = r'(?:(?:mo|diens|donners|frei|sams|sonn)n?tag|mittwoch|sonnabend)'
 _START = re.compile(r'(?<!\w)(?:ab|vom|seit|von)\s+(?:dem\s+)?(?:' + _WD + r',?\s+)?(?:(?:den|dem)\s+)?' + _DATE, re.I)
 
 
+_END = re.compile(r'(?<!\w)bis\s+(?:(?:voraussichtlich|einschließlich|zum|mindestens)\s+)*(?:' + _WD + r',?\s+)?(?:(?:den|dem|zum)\s+)?' + _DATE, re.I)
+_BACK = re.compile(r'\bwieder\b|aufgehoben|\bendet\b|\bbeendet\b|abgeschlossen', re.I)     # "Ab 5. Januar fährt sie wieder …"
+
+
+def _date(m, today):
+    month = int(m.group(2)) if m.group(2) else _MONTHS.index(m.group(4).lower()) + 1
+    year = m.group(3) or m.group(5)
+    try:
+        if year:
+            return datetime.date(int(year) + (2000 if len(year) == 2 else 0), month, int(m.group(1)))
+        cand = [datetime.date(y, month, int(m.group(1))) for y in (today.year - 1, today.year, today.year + 1)]
+    except ValueError:
+        return None
+    return min(cand, key=lambda d: abs((d - today).days))
+
+
+def _sentences(text):
+    """Sentences, without cutting at the dots of a date ("11.01. bis", "9. Juli")."""
+    return re.split(r'(?<=[^\d\s][.!?])\s+|\n+', text or '')
+
+
+def end_date(item, today):
+    """Last day of a message ("bis 07.02.2027", "bis voraussichtlich 12. März 2027") or None."""
+    for text in (item.get('title'), item.get('desc')):
+        for sent in _sentences(text):
+            m = _END.search(sent)
+            d = _date(m, today) if m else None
+            if d:
+                return d
+    return None
+
+
 def start_date(item, today):
     """First day a message is about ("ab Montag, 11. Januar", "vom 11.01. bis 05.02.") or None."""
     for text in (item.get('title'), item.get('desc')):
-        m = _START.search(text or '')
-        if not m:
-            continue
-        month = int(m.group(2)) if m.group(2) else _MONTHS.index(m.group(4).lower()) + 1
-        year = m.group(3) or m.group(5)
-        year = (int(year) + (2000 if len(year) == 2 else 0)) if year else None
-        try:
-            if year:
-                return datetime.date(year, month, int(m.group(1)))
-            cand = [datetime.date(y, month, int(m.group(1))) for y in (today.year - 1, today.year, today.year + 1)]
-        except ValueError:
-            continue
-        return min(cand, key=lambda d: abs((d - today).days))
+        for sent in _sentences(text):
+            m = _START.search(sent)
+            if not m or (_BACK.search(sent) and not re.search(r'gesperrt|sperrung', sent, re.I)):
+                continue
+            d = _date(m, today)
+            if d:
+                return d
     return None
 
 

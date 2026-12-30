@@ -44,7 +44,7 @@ def _norm_desc(t):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'served', 'skipped', 'starts', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -257,8 +257,11 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     fields.append({'name': 'Art', 'value': KIND_LABEL.get(it.get('kind') or 'other', 'Störung'), 'inline': True})
     if it.get('time') and it.get('time') != 'Aktuell':
         fields.append({'name': 'Gemeldet', 'value': str(it.get('time'))[:60], 'inline': True})
-    if starts:
-        fields.append({'name': 'Gilt ab', 'value': starts.strftime('%d.%m.%Y'), 'inline': True})
+    de = lambda x: '.'.join(reversed(x.split('-')))
+    if it.get('from') or it.get('until'):
+        span = ' '.join(([f"ab {de(it['from'])}"] if it.get('from') and not it.get('until') else [f"{de(it['from'])}"] if it.get('from') else [])
+                        + ([f"bis {de(it['until'])}"] if it.get('until') else []))
+        fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
     if it.get('served'):
         fields.append({'name': '🟢 Wird auf der Umleitung angefahren', 'value': _stop_text(it['served'], meta), 'inline': False})
     if it.get('skipped'):

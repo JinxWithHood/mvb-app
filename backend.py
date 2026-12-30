@@ -6279,6 +6279,7 @@ def _build_disruption_map(items):
         keys, detour, closed, named, pins = [], {}, {}, [], []
         net_lines, learned = _normal_lines(it.get('id'), net)
         begin = normalways.start_date(it, today)
+        until = normalways.end_date(it, today)
         ahead = bool(begin and begin > today)          # only announced: nothing is diverted yet
         if not done:
             try:
@@ -6303,6 +6304,7 @@ def _build_disruption_map(items):
             if b:
                 skipped[k] = b
         out.append({'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+                    'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
                     'detour': detour, 'closed': closed, 'stops': named, 'pins': pins})

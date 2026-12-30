@@ -175,8 +175,8 @@
 
     function refreshStatus() {
         if (!lastRadarText) return;
-        const n = disr.items.length;
-        setStatus(lastRadarText + (n ? ` · ⚠ ${n} ${n === 1 ? 'Störung' : 'Störungen'}` : '') + (shapesBuilding ? ' · Linienwege werden ergänzt…' : ''), false);
+        const soon = disr.items.filter(it => it.starts).length, n = disr.items.length - soon;
+        setStatus(lastRadarText + (n ? ` · ⚠ ${n} ${n === 1 ? 'Störung' : 'Störungen'}` : '') + (soon ? ` · 📅 ${soon} angekündigt` : '') + (shapesBuilding ? ' · Linienwege werden ergänzt…' : ''), false);
     }
 
     function zoomScale() {
@@ -603,6 +603,14 @@
     const dzIcon = (kind) => DZ_ICONS[kind] || DZ_ICONS.other;
     const dzSvg = (kind, size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true">${dzIcon(kind).svg}</svg>`;
 
+    // announced only (starts in the future): shown as a note, clearly different from a real closure
+    const deDate = (iso, year) => { const [y, m, d] = String(iso || '').split('-'); return d ? `${d}.${m}.${year ? y : ''}` : ''; };
+    const CAL_SVG = (size) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.5 10h17M8 2.8v4M16 2.8v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>`;
+    function disrSpan(it) {
+        if (it.from && it.until) return `${deDate(it.from, true)} bis ${deDate(it.until, true)}`;
+        return it.from ? `ab ${deDate(it.from, true)}` : it.until ? `bis ${deDate(it.until, true)}` : '';
+    }
+
     function disrPopup(it, lineKeys) {
         const badges = lineKeys.map(k => {
             const m = lineShapes.get(k)?.meta;
@@ -611,7 +619,10 @@
             return `<span class="dz-badge" style="--lc:${escapeHtml(col)}">${escapeHtml(short)}</span>`;
         }).join('');
         const text = (it.desc || '').trim();
-        return `<div class="dz-pop dz-${escapeHtml(it.kind || 'other')}${it.critical ? ' crit' : ''}"><div class="dz-head"><span class="dz-kind">${dzSvg(it.kind, 16)}${escapeHtml(dzIcon(it.kind).label)}</span>${badges}</div>`
+        const span = disrSpan(it);
+        const note = it.starts ? `<div class="dz-soon-note">${CAL_SVG(16)}<span><b>Angekündigt – gilt noch nicht</b>${escapeHtml(span)}</span></div>`
+            : span ? `<small class="dz-span">Zeitraum: ${escapeHtml(span)}</small>` : '';
+        return `<div class="dz-pop dz-${escapeHtml(it.kind || 'other')}${it.critical ? ' crit' : ''}">${note}<div class="dz-head"><span class="dz-kind">${dzSvg(it.kind, 16)}${escapeHtml(dzIcon(it.kind).label)}</span>${badges}</div>`
             + `<strong>${escapeHtml(it.title || 'Störung')}</strong>${it.time ? `<small>${escapeHtml(it.time)}</small>` : ''}`
             + (text ? `<p class="dz-text">${escapeHtml(text)}</p>` : '') + '</div>';
     }
@@ -641,7 +652,7 @@
 
     function drawDisruptions(items) {
         const crack = theme === 'wings' && !lowQ;          // Nacht-Design: a closed street is a violet crack
-        const sig = JSON.stringify(items.map(it => [it.id, it.lines, it.detour, it.closed, it.pins])) + (lowQ ? 'L' : 'H') + (crack ? 'W' : '');
+        const sig = JSON.stringify(items.map(it => [it.id, it.lines, it.detour, it.closed, it.pins, it.starts, it.from, it.until, it.desc])) + (lowQ ? 'L' : 'H') + (crack ? 'W' : '');
         disr.items = items;
         if (sig === disr.sig && disr.layer) return;
         disr.sig = sig;
@@ -653,6 +664,13 @@
             // the closed street (from the message, looked up in OpenStreetMap)
             Object.entries(it.closed || {}).forEach(([street, runs]) => runs.forEach(run => {
                 if (run.length < 2) return;
+                if (it.starts) {
+                    L.polyline(run, { pane: 'disruptions', color: '#fff', weight: 9, opacity: 0.75, lineCap: 'round', interactive: false, ...rend }).addTo(g);
+                    L.polyline(run, { pane: 'disruptions', color: '#2563eb', weight: 5, opacity: 0.95, dashArray: '9 9', lineCap: 'round', interactive: true, ...rend })
+                        .bindTooltip(`${escapeHtml(street)}: ab ${deDate(it.starts)} gesperrt`, { sticky: true, className: 'map-tooltip' })
+                        .bindPopup(popup, { maxWidth: 300, className: 'dz-popup' }).addTo(g);
+                    return;
+                }
                 if (crack) {
                     const jag = crackPath(run);
                     L.polyline(jag, { pane: 'disruptions', color: '#d946ef', weight: 12, opacity: 0.45, lineCap: 'round', lineJoin: 'miter', interactive: false, className: 'dz-crack-glow', ...rend }).addTo(g);
@@ -680,6 +698,12 @@
             const stopNames = new Set((it.stops || []).map(s => s.name));
             (it.pins || []).forEach(p => {
                 const atStop = stopNames.has(p.label);
+                if (it.starts) {
+                    L.marker([p.lat, p.lon], { pane: 'disruptions', keyboard: true, title: `Angekündigt ab ${deDate(it.starts)}: ${it.title || 'Störung'}`,
+                        icon: L.divIcon({ className: 'dz-soon', html: `<span>${CAL_SVG(15)}ab ${deDate(it.starts)}</span>`, iconSize: [96, 28], iconAnchor: atStop ? [-8, 26] : [48, 14] }) })
+                        .bindPopup(popup, { maxWidth: 300, className: 'dz-popup' }).addTo(g);
+                    return;
+                }
                 L.marker([p.lat, p.lon], { pane: 'disruptions', keyboard: true, title: `${it.title || 'Störung'}${p.label ? ' – ' + p.label : ''}`,
                     icon: L.divIcon({ className: `dz-pin dz-${it.kind || 'other'}${it.critical ? ' crit' : ''}`, html: `<span>${dzSvg(it.kind, lowQ ? 18 : 22)}</span>`,
                         iconSize: [34, 34], iconAnchor: atStop ? [-8, 30] : [17, 17] }) })
