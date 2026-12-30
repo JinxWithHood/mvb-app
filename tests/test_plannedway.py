@@ -1,0 +1,29 @@
+import unittest
+
+import plannedway
+import routesnap as rs
+
+# a small track net: normal way west-east through the closed street, a way round in the south
+N = [[52.12, 11.600], [52.12, 11.605], [52.12, 11.610], [52.12, 11.615], [52.12, 11.620]]
+S = [[52.12, 11.605], [52.117, 11.605], [52.117, 11.610], [52.117, 11.615], [52.12, 11.615]]
+
+
+class Planned(unittest.TestCase):
+    def setUp(self):
+        self.g = rs.tram_graph({'tracks': [N, S], 'generated': 'test'})
+
+    def test_way_over_the_named_stops(self):
+        closed = [[[52.12, 11.607], [52.12, 11.613]]]
+        runs = plannedway.plan(self.g, [N], [[52.117, 11.606], [52.117, 11.614]], closed)
+        self.assertEqual(len(runs), 1)
+        self.assertLess(rs.dist(runs[0][0], [52.12, 11.605]), 40)
+        self.assertLess(rs.dist(runs[0][-1], [52.12, 11.615]), 40)
+        self.assertTrue(all(p[0] < 52.1201 for p in runs[0]))
+
+    def test_unknown_place_gives_nothing(self):
+        self.assertEqual(plannedway.plan(self.g, [N], [[52.2, 11.7]], []), [])
+        self.assertEqual(plannedway.plan(None, [N], [[52.117, 11.606]], []), [])
+
+
+if __name__ == '__main__':
+    unittest.main()

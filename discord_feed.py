@@ -44,7 +44,7 @@ def _norm_desc(t):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'planned', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:

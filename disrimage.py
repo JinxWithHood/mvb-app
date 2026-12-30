@@ -44,7 +44,7 @@ def _wpx(lat, lon, z):
     return x, y
 
 
-def _frame(pts, min_span_m=1400, pad=(120, 150, 120, 110)):
+def _frame(pts, min_span_m=1400, pad=(120, 190, 120, 100)):
     """Zoom + top-left world pixel so that all pts fit into the picture (with room for the overlays)."""
     lat0, lat1 = min(p[0] for p in pts), max(p[0] for p in pts)
     lon0, lon1 = min(p[1] for p in pts), max(p[1] for p in pts)
@@ -204,6 +204,79 @@ class _Grid:
                 if (q[0] - a) ** 2 + (q[1] - b) ** 2 < n2}
 
 
+def _dp(pl, eps):
+    """Fewer points, same line: otherwise many tiny pieces look jagged."""
+    if len(pl) < 3:
+        return list(pl)
+    (ax, ay), (bx, by) = pl[0], pl[-1]
+    L = math.hypot(bx - ax, by - ay)
+    far, at = -1, 0
+    for i in range(1, len(pl) - 1):
+        x, y = pl[i]
+        e = abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / L if L > 1e-6 else math.hypot(x - ax, y - ay)
+        if e > far:
+            far, at = e, i
+    return _dp(pl[:at + 1], eps)[:-1] + _dp(pl[at:], eps) if far > eps else [pl[0], pl[-1]]
+
+
+def _one_track(runs, ways, near):
+    """A closed street comes as many snippets and two carriageways. One clean line instead: the
+    stretch of the tram line inside it, or else the snippets joined together."""
+    runs = [r for r in runs if len(r) > 1]
+    if not runs:
+        return []
+    ext = lambda pts: math.hypot(max(p[0] for p in pts) - min(p[0] for p in pts), max(p[1] for p in pts) - min(p[1] for p in pts))
+    shut = _Grid(near)
+    for r in runs:
+        shut.add(_dots(r, near / 3), 1)
+    best = []
+    for w in ways:
+        cur, gap = [], 0
+        for q in _dots(w, near / 4) + [None]:
+            if q and shut.at(q):
+                cur.append(q)
+                gap = 0
+                continue
+            gap += 1
+            if q and cur and gap < 12:
+                cur.append(q)
+                continue
+            cur = cur[:len(cur) - gap + 1] if gap > 1 else cur
+            if len(cur) > 1 and (not best or ext(cur) > ext(best)):
+                best = cur
+            cur, gap = [], 0
+    if best and ext(best) > 0.55 * ext([p for r in runs for p in r]):
+        return [best]
+    out, done = [], _Grid(near * .8)                   # streets without tram: join the snippets, one side only
+    for r in sorted(runs, key=lambda r: -ext(r)):
+        cur = []
+        for q in _dots(r, 4 * SS) + [r[-1], None]:
+            if q and not done.at(q):
+                cur.append(q)
+            elif cur:
+                if len(cur) > 1:
+                    out.append(cur)
+                cur = []
+        done.add(_dots(r, 4 * SS) + [r[-1]], 1)
+    joined = True
+    while joined and len(out) > 1:
+        joined = False
+        for i in range(len(out)):
+            for j in range(i + 1, len(out)):
+                a, b = out[i], out[j]
+                for x, y in ((a, b), (a, b[::-1]), (a[::-1], b), (a[::-1], b[::-1])):
+                    if math.hypot(x[-1][0] - y[0][0], x[-1][1] - y[0][1]) < near * 1.6:
+                        out[i] = x + y
+                        del out[j]
+                        joined = True
+                        break
+                if joined:
+                    break
+            if joined:
+                break
+    return out
+
+
 def _mid(pl):
     total = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(pl, pl[1:]))
     half, acc = total / 2, 0.0
@@ -252,7 +325,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     regular = regular or {}
     keys = [k for k in (item.get('lines') or []) if k in lines or k in regular]
     closed = [run for runs in (item.get('closed') or {}).values() for run in runs if len(run) >= 1]
-    detour = {k: [r for r in runs if len(r) >= 2] for k, runs in (item.get('detour') or {}).items()}
+    detour = {k: [r for r in runs if len(r) >= 2] for k, runs in ((item.get('planned') if item.get('starts') else None) or item.get('detour') or {}).items()}
     named = item.get('stops') or []
     pins = item.get('pins') or []
 
@@ -412,17 +485,17 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 if q:
                     cur.append(q)
     for state, cur, w in pieces:
-        _line(d, cur, (255, 255, 255, 235), w + 5 * SS)
+        _line(d, _dp(cur, .8 * SS), (255, 255, 255, 235), w + 5 * SS)
     for state, cur, w in pieces:
         if state == ('red',):
-            _line(d, cur, RED + (255,), w)
+            _line(d, _dp(cur, .8 * SS), RED + (255,), w)
             unused += cur
         elif len(state) == 1:
-            _line(d, cur, lcol[state[0]] + (255,), w)
+            _line(d, _dp(cur, .8 * SS), lcol[state[0]] + (255,), w)
         else:
-            _line(d, cur, lcol[state[0]] + (255,), w)
+            _line(d, _dp(cur, .8 * SS), lcol[state[0]] + (255,), w)
             for n, a in enumerate(range(0, len(cur) - 1, 9)):
-                d.line(cur[a:a + 10], fill=lcol[state[n % len(state)]] + (255,), width=int(w), joint='curve')
+                d.line(_dp(cur[a:a + 10], .8 * SS), fill=lcol[state[n % len(state)]] + (255,), width=int(w), joint='curve')
 
     # stops of the affected lines (small white dots)
     seen = set()
@@ -443,11 +516,15 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=lcol[ks[i % len(ks)]] + (255,))
 
     # the closed part: a red band with a dotted core
+    cl_runs = _one_track([r for run in closed for r in proj(run)], [r for *_, rs_ in aff for r in rs_], max(26 / mpp, 9 * SS))
+    for r in cl_runs:
+        r = _dp(r, .8 * SS)
+        _line(d, r, tuple(int(v * .35 + 255 * .65) for v in RED) + (255,), 22 * SS)
+        _line(d, r, (255, 255, 255, 255), 12 * SS)
+    for r in cl_runs:
+        _line(d, _dp(r, .8 * SS), RED + (255,), 8 * SS, dash=(0.1, 12 * SS))
+    pin_px = [_mid(max(cl_runs, key=len))] if cl_runs else [px((p['lat'], p['lon'])) for p in pins[:1]]
     for run in closed:
-        for r in proj(run):
-            _line(d, r, RED + (70,), 24 * SS)
-            _line(d, r, (255, 255, 255, 255), 12 * SS)
-            _line(d, r, RED + (255,), 8 * SS, dash=(0.1, 13 * SS))
         if len(run) == 1:
             x, y = px(run[0])
             rr = 12 * SS
@@ -460,7 +537,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     taken.append((0, (H - 262) * SS, 304 * SS, H * SS))    # the legend's corner
 
     # stops on the closed part: not served right now (white dot, red ring)
-    cl_px = [q for run in closed for r in proj(run) for q in r]
+    cl_px = [q for r in cl_runs for q in _dots(r, 6 * SS)] or [q for run in closed for r in proj(run) for q in r]
     named_set = {_clean_stop(x.get('name')) for x in named}
     skipped = []
     for k, l, c, w, runs in aff:
@@ -510,8 +587,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             b[0] > 8 * SS and b[2] < (W - 8) * SS and b[1] > (hy_free) and b[3] < (H - 70) * SS
 
     pcol = RED if item.get('critical') or item.get('kind') in ('accident', 'police') else AMBER
-    for p in pins[:1]:                                 # keep the pin's place free for the labels
-        x, y = px((p['lat'], p['lon']))
+    for x, y in pin_px:                                # keep the pin's place free for the labels
         taken.append((x - 20 * SS, y - 56 * SS, x + 20 * SS, y))
 
     # labels on the closure / diversion
@@ -519,12 +595,11 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         long_ = max((r for r in runs if len(r) >= 2), key=len, default=None)
         if not long_:
             continue
-        pr = [px(p) for p in long_]
-        x, y = _mid(pr)
+        x, y = pin_px[0] if cl_runs and len(item['closed']) == 1 else _mid([px(p) for p in long_])
         text = f'Sperrung {street}'.strip()
         tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
         side = tw / SS + 18
-        for dx, dy in ((0, -30), (0, 30), (0, -56), (0, 56), (-side, -8), (side, 8), (-side, -34), (side, 34), (-60, -70), (60, 70)):
+        for dx, dy in ((0, -30), (0, 30), (0, -56), (0, 56), (-side, -8), (side, 8), (-side, -34), (side, 34), (-side - 25, -10), (-side - 25, 22), (side + 45, -20), (side + 45, 20), (-60, -70), (60, 70)):
             cx_, cy_ = x + dx * SS, y + dy * SS
             if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
                 taken.append(_chip(d, cx_, cy_, text, RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
@@ -620,8 +695,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 break
 
     # the pin (kind of problem)
-    for p in pins[:1]:
-        x, y = px((p['lat'], p['lon']))
+    for x, y in pin_px:
         if 0 < x < W * SS and 0 < y < H * SS:
             _warn_icon(d, x, y - 34 * SS, 17 * SS, pcol + (255,))
             d.polygon([(x - 7 * SS, y - 20 * SS), (x + 7 * SS, y - 20 * SS), (x, y - 8 * SS)], fill=pcol + (255,))
@@ -680,13 +754,15 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         st = str(item.get('starts') or '')
         leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)'))
     if now_dots:
+        st_ = str(item.get('starts') or '')
         nc = [lcol[k] for k in lcol if any(k in q[2] for q in now_dots)]
-        leg.append(('detour', nc, 'So fährt die Linie jetzt' if len(nc) == 1 else 'So fahren die Linien jetzt'))
-    if sv:
+        leg.append(('detour', nc, (f'Weg ab {st_[8:10]}.{st_[5:7]}. laut Meldung' if st_ else 'So fährt die Linie jetzt' if len(nc) == 1 else 'So fahren die Linien jetzt')))
+    show = lambda p: 0 < p[0] < W * SS and 104 * SS < p[1] < (H - 34) * SS and not (p[0] < 280 * SS and p[1] > (H - 220) * SS)
+    if any(show(p) for p in sv.values()):
         leg.append(('served', GREEN, 'Halt auf der Umleitung' if now_dots else 'Zusätzlicher Halt'))
-    if partly:
+    if any(show(sk[n]) for n in partly):
         leg.append(('skip', AMBER, 'Halt nur für manche Linien'))
-    if any(n not in partly for n in sk):
+    if any(n not in partly and show(p) for n, p in sk.items()):
         leg.append(('skip', RED, 'Halt entfällt'))
     elif sk:
         pass

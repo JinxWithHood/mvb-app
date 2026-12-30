@@ -6312,7 +6312,18 @@ def _build_disruption_map(items):
                         into[k] = noticestops.locate(both[what], stops)
         except Exception as ex:
             print(f"[WARN] Halte aus der Meldung: {ex}")
-        out.append({'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        planned = {}
+        for k in served if ahead else []:              # announced: the way over the stops the message names
+            if k.startswith('tram:') and closed and sum(x[1] is None for x in served[k]) <= 1:
+                try:
+                    now_ = _fresh_shapes(lines.get(k) or {})
+                    way = plannedway.plan(routesnap.tram_graph(net), [s['pts'] for s in now_], [x[1:3] for x in served[k] if x[1] is not None],
+                                          [r for rs_ in closed.values() for r in rs_ if len(r) > 1])
+                    if way:
+                        planned[k] = way
+                except Exception as ex:
+                    print(f"[WARN] Geplanter Weg {k}: {ex}")
+        out.append({'planned': planned, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
@@ -6364,6 +6375,7 @@ def _disruptions_changed(before, after):
 import discord_feed as _dfeed
 import normalways
 import noticestops
+import plannedway
 
 _discord = _dfeed.Feed(lambda: _kv_get('discord:feed'), lambda st: _kv_set('discord:feed', st))
 _tile_cache = {}
