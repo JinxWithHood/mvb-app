@@ -27,6 +27,11 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual(ns.locate(['Haeckelstraße / Museum', 'Hasselbachplatz', 'Halberstädter Straße/Leipziger Straße', 'Leipziger Straße', 'Neu'], stops),
                          [['Haeckelstr./Museum', 1, 2], ['Hasselbachplatz (Tram/Bus)', 3, 4], ['Leipziger Str./Halberstädter Str.', 5, 6], ['Neu', None, None]])
 
+    def test_renamed_stop(self):
+        stops = {'Landgericht': (52.11732, 11.61969), 'Langenweddingen, Halberstädter Str.': (52.03, 11.52)}
+        self.assertEqual(ns.locate(['Halberstädter Straße', 'Leipziger Straße'], stops), [['Landgericht', 52.11732, 11.61969]])
+        self.assertEqual(ns.locate(['Halberstädter Straße/Leipziger Straße'], stops)[0][0], 'Landgericht')
+
     def test_real_message_is_understood(self):
         import datetime
         import backend as b

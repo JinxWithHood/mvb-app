@@ -579,6 +579,9 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     for k in lcol:
         for t in (item.get('skipped') or {}).get(k) or []:
             lacks.setdefault(_clean_stop(t[0]), []).append(k)
+    for n in sv:                                       # extra stop for one line, left out by another
+        if lacks.get(n):
+            partly[n] = 'ohne ' + ', '.join(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]) for k in lacks[n])
     for n, p in sk.items():
         without = lacks.get(n) or []
         still = [k for k, g_ in ways_.items() if k not in without and g_.at(p)
@@ -634,7 +637,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         name = _clean_stop(s.get('name'))
         name += f' ({partly[name]})' if name in partly else ''
         tw = d.textlength(name, font=f_stop)
-        for dx, dy in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34)):
+        for dx, dy in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34),
+                       (14, 26), (-14 - tw / SS, 26), (26, 6), (-26 - tw / SS, 6), (26, -14), (-26 - tw / SS, -14)):
             b = (x + dx * SS - 3 * SS, y + dy * SS - 16 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
             if free(b):
                 d.text((x + dx * SS, y + dy * SS), name, font=f_stop, fill=INK + (255,), anchor='ls',
@@ -643,16 +647,23 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 break
 
     for x, y, name, ink in [(*t, (20, 83, 45)) for t in served] + [(*t, (127, 29, 29)) for t in skipped]:
-        name += f' ({partly[name]})' if name in partly else ''
         f_skip = pin._font('SemiBold' if ink[1] > 80 else 'Medium', (14.5 if ink[1] > 80 else 13.5) * SS)
-        tw = d.textlength(name, font=f_skip)
-        for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -14), (-13 - tw / SS, -14), (13, 24), (-13 - tw / SS, 24),
-                       (-tw / SS / 2, 30), (-tw / SS / 2, -20), (27, 5), (-27 - tw / SS, 5), (27, -14), (-27 - tw / SS, -14)):
-            b = (x + dx * SS - 3 * SS, y + dy * SS - 14 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
-            if free(b):
-                d.text((x + dx * SS, y + dy * SS), name, font=f_skip, fill=ink + (255,), anchor='ls',
-                       stroke_width=int(3.5 * SS), stroke_fill=(255, 255, 255, 255))
-                taken.append(b)
+        extra = f'({partly[name]})' if name in partly else ''
+        done = False
+        for rows in ([f'{name} {extra}'.strip()], [name, extra]) if extra else ([name],):   # little room: two lines
+            tw = max(d.textlength(t, font=f_skip) for t in rows)
+            up = 17 * (len(rows) - 1)
+            for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -14), (-13 - tw / SS, -14), (13, 24), (-13 - tw / SS, 24),
+                           (-tw / SS / 2, 30), (-tw / SS / 2, -20 - up), (27, 5), (-27 - tw / SS, 5), (27, -14), (-27 - tw / SS, -14)):
+                b = (x + dx * SS - 3 * SS, y + dy * SS - 14 * SS, x + dx * SS + tw + 3 * SS, y + (dy + up + 4) * SS)
+                if free(b):
+                    for n, t in enumerate(rows):
+                        d.text((x + dx * SS, y + (dy + 17 * n) * SS), t, font=f_skip, fill=ink + (255,), anchor='ls',
+                               stroke_width=int(3.5 * SS), stroke_fill=(255, 255, 255, 255))
+                    taken.append(b)
+                    done = True
+                    break
+            if done:
                 break
 
     # 'Umleitung' chip with the numbers of the lines that go this way
@@ -788,7 +799,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     show = lambda p: 0 < p[0] < W * SS and 104 * SS < p[1] < (H - 34) * SS and not (p[0] < 280 * SS and p[1] > (H - 220) * SS)
     if any(show(p) for p in sv.values()):
         leg.append(('served', GREEN, 'Halt auf der Umleitung' if now_dots else 'Zusätzlicher Halt'))
-    if any(show(sk[n]) for n in partly):
+    if any(show(sk[n]) for n in partly if n in sk):
         leg.append(('skip', AMBER, 'Halt nur für manche Linien'))
     if any(n not in partly and show(p) for n, p in sk.items()):
         leg.append(('skip', RED, 'Halt entfällt'))

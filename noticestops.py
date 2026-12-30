@@ -12,6 +12,11 @@ _ADD = re.compile(r'(?:zusätzlich(?:e)?(?:\s+(?:bediente|angefahrene))?|neu\s+b
 _NOISE = re.compile(r'^(?:und|sowie|zeitweise|teilweise|die|der|den|haltestellen?)\s+', re.I)
 
 
+# the Verkehrsmelder still uses the old name, the timetable the new one
+_RENAMED = {'halberstädter str': 'landgericht', 'leipziger str': 'landgericht',
+            'halberstädter str/leipziger str': 'landgericht', 'leipziger str/halberstädter str': 'landgericht'}
+
+
 def spaced(text):
     """"SEV 40:Vom 11.01." -> "SEV 40: Vom 11.01." (the site glues bold words to the next one)"""
     return re.sub(r'([:.!?])(?=[A-ZÄÖÜ–][\wäöüß\s])', r'\1 ', text or '')
@@ -72,6 +77,7 @@ def locate(names, stops):
         if not hit:                                    # "Halberstädter Straße" -> "Halberstädter Str./Leipziger Str."
             cand = {n: p for x in k.split('/') for n, p in parts.get(x, [])}
             hit = next(iter(cand.items())) if len(cand) == 1 else None
+        hit = hit or by.get(_RENAMED.get(k))
         row = [hit[0], hit[1][0], hit[1][1]] if hit else [name, None, None]
         if all(o[0] != row[0] for o in out):
             out.append(row)
