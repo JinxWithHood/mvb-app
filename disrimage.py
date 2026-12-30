@@ -256,18 +256,24 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     named = item.get('stops') or []
     pins = item.get('pins') or []
 
-    focus = [p for run in closed for p in run] + [p for runs in detour.values() for r in runs for p in r]
-    focus += [[s['lat'], s['lon']] for s in named] + [[p['lat'], p['lon']] for p in pins]
+    # close-up of the place itself: the closed part and what lies around it. A long way round
+    # simply leaves the picture, its dots run up to the edge.
+    core = [p for run in closed for p in run] or [[p['lat'], p['lon']] for p in pins] or [[q['lat'], q['lon']] for q in named]
+    if core:
+        mid = [(min(p[i] for p in core) + max(p[i] for p in core)) / 2 for i in (0, 1)]
+
+        def near_core(p, m=1250):
+            return math.hypot((p[0] - mid[0]) * 111320, (p[1] - mid[1]) * 111320 * math.cos(math.radians(mid[0]))) < m
+        focus = core + [p for runs in detour.values() for r in runs for p in r if near_core(p)]
+        if not closed:
+            focus += [[q['lat'], q['lon']] for q in named if near_core([q['lat'], q['lon']])]
+    else:
+        focus = [p for runs in detour.values() for r in runs for p in r]
     if not focus:                                      # nothing to point at: show the affected lines whole
         focus = [p for k in keys for sh in (regular.get(k) or lines.get(k, {}).get('shapes') or []) for p in sh]
     if not focus:
         focus = [[52.1306, 11.6290]]                   # Magdeburg, Hauptbahnhof
     z, ox, oy = _frame(focus)
-    core = [p for run in closed for p in run] + [[q['lat'], q['lon']] for q in named] + [[p['lat'], p['lon']] for p in pins]
-    if core and z < 13.5:                              # a long way round: stay at the problem, the line leaves the picture
-        z0, ox0, oy0 = _frame(core)
-        if z0 > z:
-            z, ox, oy = (z0, ox0, oy0) if z0 <= 13.5 else _frame(core, min_span_m=6500)
 
     def px(p):
         x, y = _wpx(p[0], p[1], z)
@@ -347,16 +353,30 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     now_dots, taken_dots = [], _Grid(8.5 * SS)          # now_dots: [x, y, [lines]]
     round_ = _Grid(9 * SS)
     for k, l, c, w, runs in aff:
-        reg = [q for r in runs for q in _dots(r, 4 * SS)]
-        for run in sorted(detour.get(k) or [], key=len, reverse=True):
+        own = _Grid(max(14 / mpp, 5 * SS))             # its normal way
+        for r in runs:
+            own.add(_dots(r, own.near / 2), k)
+        det = _Grid(max(40 / mpp, 8 * SS))             # where the timetable says it is diverted
+        for run in detour.get(k) or []:
             for r in proj(run):
-                for end in (0, -1):                    # begin exactly on the normal way
-                    x, y = r[end]
-                    if not reg or not (0 < x < W * SS and 0 < y < H * SS):
+                det.add(_dots(r, det.near / 2), k)
+        # follow the live way from the very point where it leaves the normal one
+        found = []
+        for sh in l.get('shapes') or [] if det.cells else []:
+            for r in proj(sh):
+                cur, before = [], None
+                for q in _dots(r, 4 * SS) + [None]:
+                    if q and not own.at(q):
+                        cur = cur or ([before] if before else [])
+                        cur.append(q)
                         continue
-                    q = min(reg, key=lambda q: math.hypot(q[0] - x, q[1] - y))
-                    if math.hypot(q[0] - x, q[1] - y) < 45 * SS:
-                        r = [q] + r if end == 0 else r + [q]
+                    if len(cur) > 3 and any(det.at(p) for p in cur[1:]):
+                        found.append(cur + ([q] if q else []))
+                    cur, before = [], q
+        if det.cells and not found:
+            found = [r for run in detour[k] for r in proj(run)]
+        for run in sorted(found, key=len, reverse=True):
+            for r in (run,):
                 _line(d, r, glow, 17 * SS)
                 round_.add(_dots(r, 4 * SS), k)
                 for q in _dots(r, 10 * SS):
@@ -437,6 +457,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     f_lab = pin._font('Bold', 15 * SS)
     f_stop = pin._font('SemiBold', 15 * SS)
     taken = [(x - 6 * SS, y - 6 * SS, x + 6 * SS, y + 6 * SS) for x, y, _ in now_dots]
+    taken.append((0, (H - 262) * SS, 304 * SS, H * SS))    # the legend's corner
 
     # stops on the closed part: not served right now (white dot, red ring)
     cl_px = [q for run in closed for r in proj(run) for q in r]
@@ -500,11 +521,13 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             continue
         pr = [px(p) for p in long_]
         x, y = _mid(pr)
-        for dy in (-30, 30, -56, 56):
-            tw = d.textlength(f'Sperrung {street}', font=f_lab)
-            b = (x - tw / 2 - 12 * SS, y + dy * SS - 15 * SS, x + tw / 2 + 12 * SS, y + dy * SS + 15 * SS)
-            if free(b):
-                taken.append(_chip(d, x, y + dy * SS, f'Sperrung {street}' if street else 'Sperrung', RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
+        text = f'Sperrung {street}'.strip()
+        tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
+        side = tw / SS + 18
+        for dx, dy in ((0, -30), (0, 30), (0, -56), (0, 56), (-side, -8), (side, 8), (-side, -34), (side, 34), (-60, -70), (60, 70)):
+            cx_, cy_ = x + dx * SS, y + dy * SS
+            if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
+                taken.append(_chip(d, cx_, cy_, text, RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
                 break
     # stops the message names: big dots + names
     for s in named:
