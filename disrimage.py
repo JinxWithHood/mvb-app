@@ -419,6 +419,22 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                     gone.add(cur, k)
                 cur = []
 
+    # announced: show it as it will be - the stretch between leaving and coming back is not used then
+    if item.get('starts') and item.get('planned'):
+        for k, l, c, w, runs in aff:
+            gone = _Grid(6 * SS)
+            for run in detour.get(k) or []:
+                a_, b_ = px(run[0]), px(run[-1])
+                for sh in regular.get(k) or l.get('shapes') or []:
+                    way = _dots([px(p) for p in sh], 3 * SS)
+                    if len(way) < 2:
+                        continue
+                    i, j = (min(range(len(way)), key=lambda n: math.hypot(way[n][0] - e[0], way[n][1] - e[1])) for e in (a_, b_))
+                    if all(math.hypot(way[n][0] - e[0], way[n][1] - e[1]) < 60 / mpp for n, e in ((i, a_), (j, b_))):
+                        gone.add(way[min(i, j) + 2:max(i, j) - 1], k)
+            if gone.cells:
+                off[k] = gone
+
     # how the lines run NOW: from the point where a line leaves its normal way until it is back on it -
     # or up to the edge of the picture. Only what the live timetable really shows (detour), never guessed.
     # Lines that share a way round share its dots: the colours take turns.
@@ -676,23 +692,34 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
     # line numbers on the affected lines, near the problem
     f_badge = pin._font('Bold', 17 * SS)
+    labelled = set()
     for k, l, c, w, runs in aff:
-        txt = str(l.get('short') or k.split(':', 1)[-1])
+        if k in labelled:
+            continue
         cand = [p for r in runs for p in _dots(r, 14 * SS) if 0 < p[0] < W * SS and 0 < p[1] < H * SS]
         fx = [px(p) for p in focus[:40]]
+        if k in off:                                   # not where this very line is missing
+            cand = [p for p in cand if not off[k].at(p)] or cand
         if unused:                                     # the number belongs on the part in the line's colour
             cand = [p for p in cand if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 24 * SS for q in unused[::3])] or cand
         if cl_px:                                      # and never on the closed part
             cand = [p for p in cand if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 34 * SS for q in cl_px)] or cand
         cand.sort(key=lambda p: min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in fx) if fx else 0)
         for (x, y) in cand[4:90] + cand[:4]:
-            bw = max(d.textlength(txt, font=f_badge) + 18 * SS, 36 * SS)
-            b = (x - bw / 2, y - 15 * SS, x + bw / 2, y + 15 * SS)
-            if free(b):
-                d.rounded_rectangle(b, radius=8 * SS, fill=c + (255,), outline=(255, 255, 255, 255), width=int(2.5 * SS))
-                d.text(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), txt, font=f_badge, fill=pin._on(c) + (255,), anchor='mm')
-                taken.append(b)
-                break
+            here = [o for o in lcol if o in where.at((x, y)) and not (o in off and off[o].at((x, y)))] or [k]
+            nos = [str((lines.get(o) or {}).get('short') or o.split(':', 1)[-1]) for o in here]   # all that share this track
+            bws = [max(d.textlength(t, font=f_badge) + 18 * SS, 36 * SS) for t in nos]
+            full = sum(bws) + 3 * SS * (len(bws) - 1)
+            if not free((x - full / 2, y - 15 * SS, x + full / 2, y + 15 * SS)):
+                continue
+            bx = x - full / 2
+            for o, t, bw in zip(here, nos, bws):
+                d.rounded_rectangle((bx, y - 15 * SS, bx + bw, y + 15 * SS), radius=8 * SS, fill=lcol[o] + (255,), outline=(255, 255, 255, 255), width=int(2.5 * SS))
+                d.text((bx + bw / 2, y), t, font=f_badge, fill=pin._on(lcol[o]) + (255,), anchor='mm')
+                bx += bw + 3 * SS
+            taken.append((x - full / 2, y - 15 * SS, x + full / 2, y + 15 * SS))
+            labelled.update(here)
+            break
 
     # the pin (kind of problem)
     for x, y in pin_px:
@@ -749,7 +776,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     if aff:
         leg.append(('line', [c for _, _, c, _, r in aff if r][:3] or [aff[0][2]], 'Normaler Linienweg'))
     if unused:
-        leg.append(('line', [RED], 'Hier fährt sie gerade nicht' if len(aff) == 1 else 'Hier fährt gerade keine davon'))
+        leg.append(('line', [RED], (f"Ab {str(item['starts'])[8:10]}.{str(item['starts'])[5:7]}. " + ('fährt sie hier nicht' if len(aff) == 1 else 'fährt hier keine davon')) if item.get('starts')
+                    else 'Hier fährt sie gerade nicht' if len(aff) == 1 else 'Hier fährt gerade keine davon'))
     if closed:
         st = str(item.get('starts') or '')
         leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)'))
