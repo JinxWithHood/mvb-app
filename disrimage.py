@@ -311,6 +311,47 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             rr = 4.2 * SS
             d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(40, 44, 52, 255), width=int(1.6 * SS))
 
+    # the part of the normal way the line does NOT use right now: red instead of the line colour.
+    # Compared with the live route; only stretches that belong to this diversion / closure.
+    mpp = 156543.03 * math.cos(math.radians(52.12)) / 2 ** z / SS      # metres per (big) pixel
+    cl_pts = [px(p) for run in closed for p in run]
+    unused = []
+    for k, l, c, w, runs in aff:
+        if k not in regular or not detour.get(k):
+            continue
+        near = max(25 / mpp, 5 * SS)
+        grid = {}
+        for sh in l.get('shapes') or []:
+            for r in proj(sh):
+                for q in _dots(r, near / 2):
+                    grid.setdefault((int(q[0] // near), int(q[1] // near)), []).append(q)
+        if not grid:
+            continue
+
+        def used(q):
+            gx, gy = int(q[0] // near), int(q[1] // near)
+            return any(math.hypot(q[0] - a_, q[1] - b_) < near for i in (-1, 0, 1) for j in (-1, 0, 1)
+                       for a_, b_ in grid.get((gx + i, gy + j), ()))
+
+        ends = [px(run[e]) for run in detour[k] for e in (0, -1)]
+        for r in runs:
+            cur = []
+            for q in _dots(r, 3 * SS) + [None]:
+                if q and not used(q):
+                    cur.append(q)
+                    continue
+                if len(cur) > 3 and (
+                        any(math.hypot(e[0] - g[0], e[1] - g[1]) < 200 / mpp for e in ends for g in (cur[0], cur[-1]))
+                        or any(math.hypot(e[0] - g[0], e[1] - g[1]) < 40 / mpp for e in cl_pts for g in cur[::3])):
+                    _line(d, cur, (255, 255, 255, 255), w + 5 * SS)
+                    _line(d, cur, RED + (255,), w)
+                    unused += cur
+                cur = []
+
+    for x, y in seen if unused else ():
+        rr = 4.2 * SS
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(40, 44, 52, 255), width=int(1.6 * SS))
+
     # how the line runs NOW: close dots in its colour, from the point where it leaves its normal way
     # until it is back on it - or up to the edge of the picture. Only what the live timetable really
     # shows (detour), never guessed.
@@ -442,10 +483,12 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     f_badge = pin._font('Bold', 17 * SS)
     for k, l, c, w, runs in aff:
         txt = str(l.get('short') or k.split(':', 1)[-1])
-        cand = [p for r in runs for p in r[::6] if 0 < p[0] < W * SS and 0 < p[1] < H * SS]
+        cand = [p for r in runs for p in _dots(r, 14 * SS) if 0 < p[0] < W * SS and 0 < p[1] < H * SS]
         fx = [px(p) for p in focus[:40]]
+        if unused:                                     # the number belongs on the part in the line's colour
+            cand = [p for p in cand if all(math.hypot(p[0] - q[0], p[1] - q[1]) > 24 * SS for q in unused[::3])] or cand
         cand.sort(key=lambda p: min(math.hypot(p[0] - q[0], p[1] - q[1]) for q in fx) if fx else 0)
-        for (x, y) in cand[6:60] + cand[:6]:
+        for (x, y) in cand[4:90] + cand[:4]:
             bw = max(d.textlength(txt, font=f_badge) + 18 * SS, 36 * SS)
             b = (x - bw / 2, y - 15 * SS, x + bw / 2, y + 15 * SS)
             if free(b):
@@ -509,6 +552,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     leg = []
     if aff:
         leg.append(('line', aff[0][2], 'Normaler Linienweg'))
+    if unused:
+        leg.append(('line', RED, 'Hier fährt sie gerade nicht'))
     if closed:
         leg.append(('closed', RED, 'Sperrung (aktuell)'))
     if now_ways:

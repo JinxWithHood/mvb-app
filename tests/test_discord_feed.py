@@ -85,6 +85,22 @@ class ImageTest(unittest.TestCase):
                      detour={'tram:9': [[[52.12, 11.62], [52.0, 11.9], [52.13, 11.62]]]})):
             self.assertEqual(disrimage.render(item, ln, {'tram:9': ln['tram:9']['shapes']})[:4], b'\x89PNG')
 
+    def test_unused_part_is_red(self):
+        import io
+        import disrimage
+        from PIL import Image
+        normal = [[[52.10, 11.62], [52.14, 11.62]]]
+        way = [[52.115, 11.62], [52.115, 11.626], [52.125, 11.626], [52.125, 11.62]]
+        ln = {'tram:9': {'short': '9', 'type': 'tram', 'color': '#006651', 'stops': [],
+                         'shapes': [[[52.10, 11.62]] + way + [[52.14, 11.62]]]}}
+        item = it('a', 'x', detour={'tram:9': [way]}, pins=[{'lat': 52.12, 'lon': 11.621, 'label': ''}])
+
+        def reds(reg):
+            im = Image.open(io.BytesIO(disrimage.render(item, ln, reg))).crop((400, 110, 900, 500))
+            return sum(1 for p in im.getdata() if p == disrimage.RED)
+        self.assertGreater(reds({'tram:9': normal}), 500)
+        self.assertLess(reds({}), 50)
+
 
 if __name__ == '__main__':
     unittest.main()
