@@ -5987,6 +5987,7 @@ _DETOUR_BEFORE = re.compile(r'(über|via|durch|entlang|umgeleitet|umleitung|ersa
 _BOUND_BEFORE = re.compile(r'(zwischen|bis|ab|höhe|kreuzung|einmündung|ecke|abzweig)\b[^.,]{0,30}$|zwischen\b[^.,]{0,60}\bund\s+(?:der|dem|den|die)?\s*$', re.I)
 _MD_VIEWBOX = '11.50,52.22,11.78,52.03'
 _geo_cache = {}
+_geo_failed = {}
 _geo_lock = threading.Lock()
 _geo_last = {'t': 0.0}
 
@@ -6044,6 +6045,8 @@ def _street_geometry(street):
     key = street.lower()
     if key in _geo_cache:
         return _geo_cache[key]
+    if time.time() < _geo_failed.get(key, 0):             # the map service did not answer a moment ago: don't wait again
+        return None
     stored = _kv_get(f'geo:{key}')
     if isinstance(stored, dict) and 'lines' in stored:
         _geo_cache[key] = stored['lines']
@@ -6054,7 +6057,7 @@ def _street_geometry(street):
             time.sleep(wait)
         _geo_last['t'] = time.time()
         try:
-            r = requests.get('https://nominatim.openstreetmap.org/search', timeout=10,
+            r = requests.get('https://nominatim.openstreetmap.org/search', timeout=6,
                              headers={'User-Agent': 'MagdeburgMobil/1.0 (https://mvb-app.onrender.com)', 'Accept-Language': 'de'},
                              params={'street': street, 'city': 'Magdeburg', 'country': 'Deutschland', 'format': 'jsonv2',
                                      'polygon_geojson': 1, 'polygon_threshold': 0.00003, 'limit': 12, 'dedupe': 0,
@@ -6063,6 +6066,7 @@ def _street_geometry(street):
             found = r.json()
         except Exception as ex:
             print(f"[WARN] Straße '{street}' nicht gefunden: {ex}")
+            _geo_failed[key] = time.time() + 300
             return None                                   # try again next time
     lines = []
     for res in found or []:
