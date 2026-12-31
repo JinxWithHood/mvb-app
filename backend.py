@@ -6169,6 +6169,9 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
                       for x in nm.lower().split('/'))
         if hit and all(n['name'] != nm for n in named):
             named.append({'name': nm, 'lat': lat, 'lon': lon})
+    # "Leipziger Chaussee (Quittenweg)" is the loop there, not also the stop "Leipziger Chaussee"
+    named = [n for n in named if not any(o is not n and n['name'].lower() in o['name'].lower() and o['name'].lower() in low
+                                         and low.count(n['name'].lower()) <= low.count(o['name'].lower()) for o in named)]
     stop_pts = [[n['lat'], n['lon']] for n in named]
 
     closed, pins = {}, []
@@ -6331,6 +6334,18 @@ def _known_lines():
                         **have, 'stops': {**{x[0]: x[1:3] for x in w.get('st') or []}, **(have.get('stops') or {})},
                         'shapes': {str(i): {'ts': 0, 'pts': p} for i, p in enumerate(w['pts'])}}
     return lines
+
+
+def _runs_today(key):
+    """Is this line out today? Its way may only be remembered from other days (holiday timetable)."""
+    now = datetime.datetime.now(local_tz)
+    start = (now - datetime.timedelta(hours=3)).replace(hour=3, minute=0, second=0, microsecond=0).timestamp()
+    with _line_shapes_lock:
+        entry = _line_shapes['lines'].get(key) or {}
+        if any(s.get('ts', 0) > start for s in (entry.get('shapes') or {}).values()):
+            return True
+    seen = {_line_key(v) for v in (_radar_cache.get('data') or {}).get('vehicles') or []}
+    return key in seen or not seen                     # nothing known about today: rather mention it
 
 
 def _via_points(names, stops, net, pins, platforms=None):
@@ -6542,6 +6557,10 @@ def _build_disruption_map(items, keep=True):
                         targets = [e for e in noticestops.locate(newend[n_], {**stops, **tram_stops}) if e[1] is not None]
                         targets = [[re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', e[0], flags=re.I), e[1], e[2]] for e in targets]
                         targets = [_right_platform(e, platforms, way) for e in targets]
+                        for e in targets:              # trams end in the turning loop of that name, not at the stop on the line
+                            loop = next(((n, p) for n, ps in platforms.items() for p in ps if n.startswith(e[0] + ' (') and routesnap.dist(p, e[1:3]) < 120), None)
+                            if loop:
+                                e[:] = [loop[0], loop[1][0], loop[1][1]]
                         site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins if all(p['label'] != e[0] for e in targets)] or area_pts
                         got = [(e, *plannedway.new_end(routesnap.tram_graph(net), way, e[1:3], site, avoid)) for e in targets]
                         got = [g for g in got if g[2]]
@@ -6557,6 +6576,7 @@ def _build_disruption_map(items, keep=True):
                         skipped[k] = sorted(([n, *p] for n, p in known.items() if min(routesnap._seg_dist(p, a, b) for a, b in segs) < 75
                                              and routesnap.dist(p, gone[0][0]) > 90), key=lambda x: min(range(len(gone[0])), key=lambda i: routesnap.dist(x[1:], gone[0][i])))
                         derived.append(k)
+                        named = [n for n in named if not any(e[0].startswith(n['name'] + ' (') and routesnap.dist([n['lat'], n['lon']], e[1:3]) < 120 for e in targets)]
                         for e in targets:
                             if all(n['name'] != e[0] for n in named):
                                 named = [{'name': e[0], 'lat': e[1], 'lon': e[2]}] + named
@@ -6629,7 +6649,7 @@ def _build_disruption_map(items, keep=True):
             shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
             at = [[p['lat'], p['lon']] for p in pins if not p.get('rough') and (p.get('spot') or not shut)] + (plannedway._mid_of(shut) if shut else [])
             for k, e in sorted(lines.items(), key=lambda t: int(re.sub(r'\D', '', t[0]) or 0)):
-                if not k.startswith('tram:') or _dfeed.is_night(k) or k in keys or not at:
+                if not k.startswith('tram:') or _dfeed.is_night(k) or k in keys or not at or not (ahead or _runs_today(k)):
                     continue
                 ways = plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])
                 if any(routesnap._seg_dist(p, a, b) < 40 for p in at for w in ways for a, b in zip(w, w[1:])):

@@ -85,6 +85,19 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual(f['Wo'], 'Otto-von-Guericke-Straße')
         self.assertIn('closedAt', df._slim({'closedAt': ['Hauptbahnhof']}))
 
+    def test_other_lines_only_when_they_run_today(self):
+        import time
+        import backend as b
+        old, radar = b._line_shapes['lines'], b._radar_cache.get('data')
+        try:
+            b._line_shapes['lines'] = {'tram:9': {'shapes': {'a': {'ts': time.time(), 'pts': []}}}}
+            b._radar_cache['data'] = {'vehicles': [{'type': 'tram', 'short': '5'}]}
+            self.assertEqual([b._runs_today(f'tram:{n}') for n in (9, 5, 3)], [True, True, False])
+            b._radar_cache['data'] = None
+            self.assertTrue(b._runs_today('tram:3'))
+        finally:
+            b._line_shapes['lines'], b._radar_cache['data'] = old, radar
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}

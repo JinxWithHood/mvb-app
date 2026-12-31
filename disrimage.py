@@ -921,7 +921,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         pass
     elif skipped:
         leg.append(('skip', RED, 'Haltestelle im Sperrbereich'))
-    if any(_clean_stop(q.get('name')) not in sv and _clean_stop(q.get('name')) not in sk for q in named):
+    if any(_clean_stop(q.get('name')) not in sv and _clean_stop(q.get('name')) not in sk and _clean_stop(q.get('name')) not in final for q in named):
         leg.append(('stop', INK, 'Genannte Haltestelle'))
     if any(show(px((q['lat'], q['lon']))) for q in named if _clean_stop(q.get('name')) in final):
         leg.append(('end', INK, 'Endstation, hier ist Schluss'))

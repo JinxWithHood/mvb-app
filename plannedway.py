@@ -108,6 +108,10 @@ def new_end(graph, normal, target, site, shut=()):
         if not runs or rs.dist(runs[0][-1], target) > 120:
             return [], []
         leave, keep = runs[0][0], found[0][2][-1]
+    elif min(rs._seg_dist(target, a, b) for a, b in segs) > 20:      # a turning loop right beside the line: it leaves at its switch
+        w = _nearest(_finder(graph, shut), target, [q for r in normal for q in _dense(r) if rs.dist(q, target) < 250])
+        if w and _len(w) < 300:
+            leave = w[-1]
     cut = []
     for r in normal:
         d = _dense(r)

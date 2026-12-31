@@ -37,6 +37,13 @@ class Planned(unittest.TestCase):
         self.assertLess(rs.dist(cut[0][0], [52.12, 11.610]), 20)
         self.assertEqual(plannedway.new_end(self.g, [N], [52.12, 11.610], []), ([], []))   # side unknown: no guess
 
+    def test_new_end_in_a_loop_beside_the_line(self):
+        loop = [[52.12, 11.610], [52.1204, 11.6103], [52.1204, 11.6107]]
+        g = rs.tram_graph({'tracks': [N, loop], 'generated': 'loop'})
+        runs, cut = plannedway.new_end(g, [N], loop[2], [[52.12, 11.620]])
+        self.assertEqual(runs, [])
+        self.assertLess(rs.dist(cut[0][0], [52.12, 11.610]), 20)            # it leaves at the switch
+
     def test_unknown_place_gives_nothing(self):
         self.assertEqual(plannedway.plan(self.g, [N], [[52.2, 11.7]], []), [])
         self.assertEqual(plannedway.plan(None, [N], [[52.117, 11.606]], []), [])
