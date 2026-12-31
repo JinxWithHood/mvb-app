@@ -389,7 +389,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         w = (5 if l.get('type') == 'tram' else 3.5) * SS
         for sh in l.get('shapes') or []:
             for r in proj(sh):
-                _line(d, r, c + (70,), w)
+                _line(d, r, (148, 156, 166, 95), w)      # grey: only the affected lines have colour
 
     # the affected lines on their NORMAL way: white casing, then the colour
     # Trams and buses in one message: only the trams are drawn. How the buses go round is not known, and
@@ -504,6 +504,10 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     for k, l, c, w, runs in aff:
         for r in runs:
             where.add(_dots(r, 4 * SS), k)
+    where_wide = _Grid(max(60 / mpp, 10 * SS))
+    for k, l, c, w, runs in aff:
+        for r in runs:
+            where_wide.add(_dots(r, 20 / mpp), k)
     unused, pieces = [], []
     for k, l, c, w, runs in aff:
         for r in runs:
@@ -540,6 +544,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         for n, la, lo in l.get('stops') or []:
             x, y = px((la, lo))
             if not (0 < x < W * SS and 0 < y < H * SS) or (round(x), round(y)) in seen:
+                continue
+            if not where_wide.at((x, y)):              # a stop of an odd run, not on the way that is drawn
                 continue
             seen.add((round(x), round(y)))
             rr = 4.2 * SS
@@ -587,7 +593,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     f_lab = pin._font('Bold', 15 * SS)
     f_stop = pin._font('SemiBold', 15 * SS)
     taken = [(x - 6 * SS, y - 6 * SS, x + 6 * SS, y + 6 * SS) for x, y, _ in now_dots]
-    taken.append((0, (H - 262) * SS, 304 * SS, H * SS))    # the legend's corner
+    taken.append((0, (H - 262 - (26 if item.get('ends') else 0)) * SS, 304 * SS, H * SS))    # the legend's corner
 
     # stops on the closed part: not served right now (white dot, red ring)
     cl_px = [q for r in cl_runs for q in _dots(r, 6 * SS)] or [q for run in closed for r in proj(run) for q in r]
@@ -661,7 +667,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         text = f'Sperrung {street}'.strip()
         tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
         side = tw / SS + 18
-        for dx, dy in ((0, -30), (0, 30), (0, -56), (0, 56), (-side, -8), (side, 8), (-side, -34), (side, 34), (-side - 25, -10), (-side - 25, 22), (side + 45, -20), (side + 45, 20), (-60, -70), (60, 70)):
+        for dx, dy in ((0, -30), (0, 30), (0, -56), (0, 56), (-side, -8), (side, 8), (-side, -34), (side, 34), (-side - 25, -10), (-side - 25, 22), (side + 45, -20), (side + 45, 20), (-60, -70), (60, 70),
+                       (-side - 20, -46), (side + 20, -46), (-side - 20, -80), (side + 20, -80), (-side - 20, 60), (side + 20, 60)):
             cx_, cy_ = x + dx * SS, y + dy * SS
             if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
                 taken.append(_chip(d, cx_, cy_, text, RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
@@ -681,7 +688,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         name += f' ({partly[name]})' if name in partly else ''
         tw = d.textlength(name, font=f_stop)
         for dx, dy in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34),
-                       (14, 26), (-14 - tw / SS, 26), (26, 6), (-26 - tw / SS, 6), (26, -14), (-26 - tw / SS, -14)):
+                       (18, 6), (-18 - tw / SS, 6), (14, 26), (-14 - tw / SS, 26), (26, 6), (-26 - tw / SS, 6), (26, -14), (-26 - tw / SS, -14)):
             b = (x + dx * SS - 3 * SS, y + dy * SS - 16 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
             if free(b):
                 d.text((x + dx * SS, y + dy * SS), name, font=f_stop, fill=INK + (255,), anchor='ls',
@@ -775,6 +782,16 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             labelled.update(here)
             break
 
+    # the end of a line that goes somewhere else now: a clear stop sign instead of a ring
+    for q in named:
+        if _clean_stop(q.get('name')) in final:
+            x, y = px((q['lat'], q['lon']))
+            if 0 < x < W * SS and 0 < y < H * SS:
+                rr = 11 * SS
+                d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=INK + (255,), outline=(255, 255, 255, 255), width=int(2.5 * SS))
+                h_ = 3.6 * SS
+                d.rectangle((x - h_, y - h_, x + h_, y + h_), fill=(255, 255, 255, 255))
+
     # the pin (kind of problem)
     for x, y in pin_px:
         if 0 < x < W * SS and 0 < y < H * SS:
@@ -854,6 +871,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         leg.append(('skip', RED, 'Haltestelle im Sperrbereich'))
     if any(_clean_stop(q.get('name')) not in sv and _clean_stop(q.get('name')) not in sk for q in named):
         leg.append(('stop', INK, 'Genannte Haltestelle'))
+    if any(show(px((q['lat'], q['lon']))) for q in named if _clean_stop(q.get('name')) in final):
+        leg.append(('end', INK, 'Endstation, hier ist Schluss'))
     if leg:
         lw = max(d.textlength(t, font=f_small) for _, _, t in leg) + 76 * SS
         lh = (18 + 26 * len(leg)) * SS
@@ -876,6 +895,10 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 for q in range(5):
                     x, rr = a[0] + q * 9 * SS, 3.6 * SS
                     d.ellipse((x - rr, yy - rr, x + rr, yy + rr), fill=c[q % len(c)] + (255,))
+            elif kind_ == 'end':
+                rr, h_, cx_ = 9 * SS, 3 * SS, (a[0] + b[0]) / 2
+                d.ellipse((cx_ - rr, yy - rr, cx_ + rr, yy + rr), fill=INK + (255,))
+                d.rectangle((cx_ - h_, yy - h_, cx_ + h_, yy + h_), fill=(255, 255, 255, 255))
             else:
                 rr = 6 * SS
                 cx_ = (a[0] + b[0]) / 2
