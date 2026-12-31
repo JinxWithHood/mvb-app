@@ -160,8 +160,22 @@ def bypassed(normal, runs, stops):
     return sorted(out.values(), key=lambda x: x[1])
 
 
+def _near_set(pts, metres):
+    """-> f(p): is one of pts closer than that? With a grid: this is asked hundreds of thousands of times."""
+    dy, dx = metres / 111000, metres / 67000
+    grid = {}
+    for q in pts:
+        grid.setdefault((int(q[0] / dy), int(q[1] / dx)), []).append(q)
+
+    def f(p):
+        y, x = int(p[0] / dy), int(p[1] / dx)
+        return any(rs.dist(p, q) < metres for a in (y - 1, y, y + 1) for b in (x - 1, x, x + 1) for q in grid.get((a, b), ()))
+    return f
+
+
 def _finder(graph, shut):
     shut = [p for r in shut or [] for p in _dense(r)]
+    at_shut = _near_set(shut, 12)
 
     def path(a, b):
         p = graph.path(a, b)
@@ -178,11 +192,10 @@ def _finder(graph, shut):
         return p if p and not through(p) else None
 
     def through(p):
-        return bool(shut) and sum(1 for q in p if min(rs.dist(q, s) for s in shut) < 12) * 15 > 90
+        return bool(shut) and sum(1 for q in p if at_shut(q)) * 15 > 90
 
     def near(a, b):
-        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
-        return min(rs.dist(m, s) for s in shut) < 12
+        return at_shut([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2])
     blocked = [None]
     path.shut = shut
     return path
@@ -191,14 +204,21 @@ def _finder(graph, shut):
 def _nearest(path, p, pts, away=False):
     """Shortest way along the tracks from p to one of pts (the normal way)."""
     row = pts                                          # away: ordered so that the line goes on from the problem outwards
-    pts = [q for q in pts if not path.shut or min(rs.dist(q, s) for s in path.shut) > 25]
+    if path.shut:
+        close = _near_set(path.shut, 25)
+        pts = [q for q in pts if not close(q)]
     near = sorted(pts, key=lambda q: rs.dist(p, q))
     # the closest ones, and some further away: the junction need not be the closest point
     cand = near[:14] + near[14:120:7] + near[120:300:10]
-    ways = [w for w in (path(p, q) for q in cand) if w]
-    if away:                                           # no turning back where it joins the normal way
-        ways = [w for w in ways if _goes_on(w, row)]
-    return min(ways, key=_len) if ways else None
+    best, size = None, 1e9
+    for q in cand:
+        if rs.dist(p, q) >= size:                      # even as the crow flies longer than the best way so far
+            continue
+        w = path(p, q)
+        n = _len(w) if w else 1e9
+        if n < size and (not away or _goes_on(w, row)):     # away: no turning back where it joins the normal way
+            best, size = w, n
+    return best
 
 
 def _goes_on(way, row):
