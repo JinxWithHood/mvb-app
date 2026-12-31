@@ -147,13 +147,30 @@ class NoticeStops(unittest.TestCase):
         import backend as b
         stops = {'Alter Markt': (1, 1)}
         for piece in ('VOLLSPERRUNG HASSELBACHPLATZ ALLE LINIEN ', 'Otto-von-Guericke-Str-', 'A/B/C/', 'Die Haltestellen Alter Markt ', 'AbCdEfGh', 'S-Bahnhof Buckau/Puppentheater, ',
-                      'zwischen Alter Markt und ', 'ab Alter Markt über ', 'Richtung Alter Markt ', 'fahren bis Alter Markt (Tram) / '):
+                      'zwischen Alter Markt und ', 'Nord: Alter Markt - Zoo ', 'Linie 1, 2 und 3 ', 'und mit der Linie 9 nach Alter Markt ', 'ab Alter Markt über ', 'Richtung Alter Markt ', 'fahren bis Alter Markt (Tram) / '):
             for n in (3, 12, 200):
                 m = {'title': 'Linie 1: ' + piece * min(n, 6), 'desc': (piece * n)[:3000], 'id': 'x'}
                 t = time.time()
                 ns.closed_stops(m, stops), ns.via(m, b._line_nums), ns.new_end(m, b._line_nums), ns.parse(m, b._line_nums), ns.way_ends(m, b._line_nums)
-                ns.only_between(m, b._line_nums), ns.one_way(m), ns.stretch(m), ns.ramp(m), ns.sections(m), ns.district(m, stops), b._streets_in(m), b._disruption_kind(m)
+                ns.only_between(m, b._line_nums), ns.parts(m, b._line_nums), ns.one_way(m), ns.stretch(m), ns.ramp(m), ns.sections(m), ns.district(m, stops), b._streets_in(m), b._disruption_kind(m)
                 self.assertLess(time.time() - t, 1, piece)
+
+    def test_line_cut_in_two(self):
+        import backend as b
+        P = lambda d, t='Linie 1: Unfall Kastanienstr.': ns.parts({'title': t, 'desc': d}, b._line_nums)
+        want = {'1': [('Nord', ['Kannenstieg', 'Neustädter See']), ('Süd', ['Sudenburg', 'Zoo'])]}
+        for d in ('Linie 1\nNord: Kannenstieg - Neustädter See\nSüd: Sudenburg - Zoo', 'Linie 1:\nNord: Kannenstieg – Neustädter See\nSüd: Sudenburg <-> Zoo',
+                  'Linie 1 Nord: Kannenstieg bis Neustädter See\nLinie 1 Süd: fährt zwischen Sudenburg und Zoo', 'Nordast: von Kannenstieg nach Neustädter See\nSüdast: von Sudenburg nach Zoo'):
+            self.assertEqual(P(d), want, d)
+        self.assertEqual(P('Nord: bis Klosterwuhne\nSüd: bis Nicolaiplatz'), {'1': [('Nord', ['Klosterwuhne']), ('Süd', ['Nicolaiplatz'])]})
+        self.assertEqual(P('Unfall in Magdeburg Nord. Wir fahren zum Zoo.'), {})
+
+    def test_two_lines_in_one_sentence(self):
+        import backend as b
+        m = {'title': 'Linien 1, 9: PKW im gleis an der Klosterwuhne', 'desc': 'Wir fahren mit der Linie 1 bis Zoo/Pettenkoferstr. und mit der Linie 9 nach Rothensee'}
+        self.assertEqual(ns.new_end(m, b._line_nums), {'1': ['Zoo/Pettenkoferstr'], '9': ['Rothensee']})
+        stops = {'Zoo': (52.1639, 11.6473), 'Neue Neustadt, Pettenkoferstr.': (52.1645, 11.6515)}
+        self.assertEqual(ns.locate(['Zoo/Pettenkoferstr.'], stops)[0][0], 'Neue Neustadt, Pettenkoferstr.')
 
     def test_closed_stop(self):
         import backend as b

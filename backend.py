@@ -6614,7 +6614,7 @@ def _build_disruption_map(items, keep=True):
                         into[k] = noticestops.locate(both[what], stops)
         except Exception as ex:
             print(f"[WARN] Halte aus der Meldung: {ex}")
-        planned, oneway, derived, cut, ends = {}, '', [], {}, {}
+        planned, oneway, derived, cut, ends, split = {}, '', [], {}, {}, {}
         if not done:              # the way round as the message tells it, until the live timetable shows one
             shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
             try:
@@ -6622,6 +6622,7 @@ def _build_disruption_map(items, keep=True):
                 vias = noticestops.via(it, _line_nums, every)
                 newend = noticestops.new_end(it, _line_nums, every)
                 same = noticestops.same_as(it, _line_nums)
+                halves = noticestops.parts(it, _line_nums)
                 pair = noticestops.only_between(it, _line_nums)
                 for n_, two in pair.items():           # "nur zwischen Sudenburg und Betriebshof Nord": one of them is the usual end
                     at_ = [x for x in noticestops.locate(two, stops) if x[1] is not None]
@@ -6633,7 +6634,7 @@ def _build_disruption_map(items, keep=True):
                 area, area_pts = noticestops.district(it, stops)
             except Exception as ex:
                 print(f"[WARN] Weg aus der Meldung: {ex}")
-                vias, newend, same, area, area_pts = {}, {}, {}, '', []
+                vias, newend, same, area, area_pts, halves = {}, {}, {}, '', [], {}
             # no way round may lead through the problem itself, also when it is a spot or a stretch of track
             avoid = list(shut)
             if area.lower() in noticestops._STRETCH:
@@ -6666,6 +6667,40 @@ def _build_disruption_map(items, keep=True):
                         over = _via_points(vias.get(k.split(':', 1)[1]) or [], stops, net, pins, platforms)
                     known = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for n, p in (lines.get(k, {}).get('stops') or {}).items()}
                     n_ = k.split(':', 1)[1]
+                    if n_ in halves:                   # the line is cut in two: every half has its own turning point
+                        got, tips = [], [e for r in way for e in (r[0], r[-1])]
+                        site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins] or area_pts
+                        for label, names in halves[n_]:
+                            at_ = [[_plain_stop(x[0]), x[1], x[2]] for x in noticestops.locate(names, {**stops, **tram_stops}) if x[1] is not None]
+                            if len(at_) != len(names):
+                                break
+                            axis = 1 if label in ('Ost', 'West') else 0
+                            sign = -1 if label in ('Süd', 'West') else 1
+                            tip = max(tips, key=lambda e: sign * e[axis])
+                            if len(at_) == 2:          # the one near an end of the line is the usual end
+                                at_.sort(key=lambda x: min(routesnap.dist(x[1:3], e) for e in tips))
+                                if min(routesnap.dist(at_[0][1:3], e) for e in tips) < 900:
+                                    tip = min(tips, key=lambda e: routesnap.dist(at_[0][1:3], e))
+                            end = _right_platform(at_[-1], platforms, way)
+                            res = plannedway.part(routesnap.tram_graph(net), way, site, tip, end[1:3], avoid)
+                            if res:
+                                home = min(known.items(), key=lambda t: routesnap.dist(t[1], tip), default=(None, None))[0]
+                                got.append((label, home, end, res))
+                        if len(got) == 2 and len(halves[n_]) == 2:
+                            mid = plannedway.gap(way, got[0][3][1], got[1][3][1])
+                            runs = [r for g in got for r in g[3][0]]
+                            if runs:
+                                planned[k] = runs
+                                served[k] = plannedway.along(runs, way, platforms)
+                            cut[k], ends[k] = [_thin(mid)], [g[2][0] for g in got]
+                            split[k] = [[g[0], g[1], g[2][0]] for g in got]
+                            segs = list(zip(mid, mid[1:]))
+                            skipped[k] = sorted(([n, *p] for n, p in known.items() if min(routesnap._seg_dist(p, a, b) for a, b in segs) < 75
+                                                 and all(routesnap.dist(p, g[2][1:3]) > 90 and routesnap.dist(p, g[3][1]) > 60 for g in got)),
+                                                key=lambda x: min(range(len(mid)), key=lambda i: routesnap.dist(x[1:], mid[i])))
+                            derived.append(k)
+                            named = [{'name': g[2][0], 'lat': g[2][1], 'lon': g[2][2]} for g in got if all(n['name'] != g[2][0] for n in named)] + named
+                        continue
                     if not over and newend.get(n_) and not listed:
                         targets = [e for e in noticestops.locate(newend[n_], {**stops, **tram_stops}) if e[1] is not None]
                         targets = [[re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', e[0], flags=re.I), e[1], e[2]] for e in targets]
@@ -6789,7 +6824,7 @@ def _build_disruption_map(items, keep=True):
                 ways = plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])
                 if any(routesnap._seg_dist(p, a, b) < 40 for p in at for w in ways for a, b in zip(w, w[1:])):
                     also.append(k)
-        out.append({'slow': slow, 'net': whole, 'also': also, 'closedAt': [n for n, _ in noticestops.closed_stops(it, stops) if n in closed], 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        out.append({'split': split, 'slow': slow, 'net': whole, 'also': also, 'closedAt': [n for n, _ in noticestops.closed_stops(it, stops) if n in closed], 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),

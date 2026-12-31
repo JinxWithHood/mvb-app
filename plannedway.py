@@ -123,6 +123,33 @@ def new_end(graph, normal, target, site, shut=()):
     return (runs, cut) if cut else ([], [])
 
 
+def part(graph, normal, site, tip, target, shut=()):
+    """One half of a line that is cut in two: from its end (tip) up to target, on this side of the problem.
+    -> (runs off the normal way, [lat, lon] where it leaves or ends on the normal way) or None"""
+    if not graph or not site:
+        return None
+    sides = [p for r in normal for pair in _sides([r], site) for p in pair if len(p) > 3]
+    side = min((s for s in sides), key=lambda s: min(rs.dist(s[0], tip), rs.dist(s[-1], tip)), default=None)
+    if not side or min(rs.dist(side[0], tip), rs.dist(side[-1], tip)) > 1500:
+        return None
+    segs = list(zip(side, side[1:]))
+    if min(rs._seg_dist(target, a, b) for a, b in segs) < 80:
+        w = _nearest(_finder(graph, ()), target, [q for q in side if rs.dist(q, target) < 250]) if min(rs._seg_dist(target, a, b) for a, b in segs) > 20 else None
+        return [], w[-1] if w and _len(w) < 300 else min(side, key=lambda q: rs.dist(q, target))
+    w = _nearest(_finder(graph, shut), target, side)
+    runs = _off_runs(w[::-1], [(a, b) for r in normal for a, b in zip(r, r[1:])])[-1:] if w else []
+    if not runs or rs.dist(runs[0][-1], target) > 150:
+        return None
+    return runs, runs[0][0]
+
+
+def gap(normal, one, two):
+    """The piece of the normal way between two points."""
+    d = _dense(max(normal, key=_len))
+    i, j = sorted(min(range(len(d)), key=lambda n: rs.dist(d[n], p)) for p in (one, two))
+    return d[i:j + 1]
+
+
 def like(normal, other, site):
     """"Same way as line 1": the piece of the other line's way that leaves the own one and comes back,
     around the problem."""

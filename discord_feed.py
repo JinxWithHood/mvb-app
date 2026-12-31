@@ -77,7 +77,7 @@ def day_item(item):
     if len(day) == len(lines):
         return item
     out = dict(item, lines=day, title=_day_list(item.get('title')) or item.get('title'))
-    for f in ('served', 'skipped', 'detour', 'planned', 'cut', 'ends'):
+    for f in ('served', 'skipped', 'detour', 'planned', 'cut', 'ends', 'split'):
         if item.get(f):
             out[f] = {k: v for k, v in item[f].items() if not is_night(k)}
     rows, drop = [], False
@@ -107,7 +107,7 @@ def _changed(old, new):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'also', 'closedAt', 'slow', 'net', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'also', 'closedAt', 'slow', 'net', 'split', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -339,7 +339,15 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
                         + ([f"bis {de(it['until'])}"] if it.get('until') else []))
         fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
     rows = []
+    for k, two in (it.get('split') or {}).items():
+        no = (meta.get(k) or {}).get('short') or k.partition(':')[2]
+        rows += [f"**{no} {label}:** {re.sub(r' *[(](?:Tram|Bus|Tram/Bus)[)]$', '', str(home or '?'))} ↔ {end}" for label, home, end in two]
+    if rows:
+        fields.append({'name': '✂️ Linie geteilt', 'value': _clip('\n'.join(rows), 1000), 'inline': False})
+    rows = []
     for k, ends in (it.get('ends') or {}).items():
+        if k in (it.get('split') or {}):
+            continue
         no = (meta.get(k) or {}).get('short') or k.partition(':')[2]
         rows.append(f"**{no}** fährt abwechselnd nach {' und '.join(ends)}" if len(ends) > 1 else
                     f"**{no}** fährt {'nach' if (it.get('planned') or {}).get(k) else 'nur bis'} {ends[0]}")

@@ -90,5 +90,15 @@ class RealMessages(unittest.TestCase):
         run = it['planned']['tram:2'][0]
         self.assertLess(rs.dist(run[0], self.stops['Hasselbachplatz (Tram/Bus)']), 250)          # towards Alter Markt
 
+    def test_line_cut_in_two(self):
+        self.messages['teil'] = {'id': 'teil', 'title': 'Linie 1: Unfall Kastanienstr.', 'desc': 'Linie 1\nNord: Kannenstieg - Neustädter See\nSüd: Sudenburg - Alte Neustadt'}
+        it = self.build('teil')
+        self.assertEqual([x[0] for x in it['split']['tram:1']], ['Nord', 'Süd'])
+        self.assertEqual(it['ends']['tram:1'], ['Neustädter See', 'Alte Neustadt, Lostauer Str.'])
+        gone = [x[0] for x in it['skipped']['tram:1']]
+        self.assertIn('Kastanienstr.', gone)
+        self.assertNotIn('Kannenstieg', gone)            # the northern half still runs there
+        self.assertNotIn('Alter Markt', gone)
+
     def test_unclear_way_is_not_drawn(self):
         self.assertNotIn('tram:10', self.build('eiskel')['planned'])

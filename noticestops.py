@@ -7,6 +7,8 @@
 import functools
 import re
 
+import routesnap as rs
+
 _HEAD = re.compile(r'^\s*((?:Nacht|Straßenbahn|Bus)?linien?\b[^:.]{0,80}|Schienenersatzverkehr[^:.]{0,40}|SEV\s?\d+)\s*:', re.I)
 _OUT = re.compile(r'(?:nicht\s+(?:mehr\s+)?bediente|entfallende|nicht\s+angefahrene)\s+halte(?:stellen|punkte)?\s*(?:in\s+(?:Fahrt)?richtung\s+[^:.]{2,40}?\s*)?(?::|\bsind\b|\bist\b)\s*:?\s*(.+)', re.I)
 _OUT_SAID = re.compile(r'\bhaltestellen?\s+([A-ZÄÖÜ].+?)\s+(?:in\s+(?:Fahrt)?[Rr]ichtung\s+[^.]{2,40}?\s+)?(?:entf[aä]ll(?:en|t)|nicht\s+(?:mehr\s+)?(?:bedient|angefahren)|(?:wird|werden|kann|können)\s+(?:[\w.-]+\s+){0,7}nicht\s+(?:mehr\s+)?(?:bedient|angefahren))', re.I)
@@ -231,6 +233,9 @@ def locate(names, stops):
             like = [(n, p) for n, p in stops.items() if flat(n) == flat(str(name))]
             hit = like[0] if like else None
         hit = hit or by.get(_RENAMED.get(k)) or by.get(_USUAL.get(k))
+        if not hit and '/' in k:                       # "Zoo/Pettenkoferstr.": two stops next to each other, the outer one
+            both = [x for x in (by.get(p) or next(iter(parts.get(p, [])), None) for p in k.split('/')) if x]
+            hit = both[-1] if len(both) == 2 and rs.dist(both[0][1], both[1][1]) < 900 else None
         row = [hit[0], hit[1][0], hit[1][1]] if hit else [name, None, None]
         if all(o[0] != row[0] for o in out):
             out.append(row)
@@ -280,7 +285,7 @@ def via(item, line_nums, every=()):
                     for n in cur:
                         out.setdefault(n, names)
                     continue
-        for sent in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row):
+        for sent in [p for x in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row) for p in _by_line(x)]:
             m = _VIA.search(sent)
             if not m:
                 continue
@@ -388,6 +393,40 @@ _END_ROUND = re.compile(r'\b(?:(?:wird|werden)\s+(?:\w+\s+)?|[Uu]mleitung\s+|lei
                         r'(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)(?=\s+(?:umgeleitet|umgelenkt|geführt|geleitet)|\s*[.!]?\s*$)')
 
 
+_AND_LINE = re.compile(r'\s*(?:,|\bund\b)\s+(?=(?:mit\s+)?(?:die\s+|der\s+)?Linien?\s+N?\d)')
+_LINE_TO = re.compile(r'\bLinien?\s+(?:N?\d+[,\s]*(?:und\s+)?)+(?:\w+\s+){0,2}?(?:nur\s+)?(?:bis|nach|zum|zur)\s+(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
+
+
+def _by_line(sent):
+    """"mit der Linie 1 bis Zoo und mit der Linie 9 nach Rothensee" -> one piece for each line"""
+    pieces = _AND_LINE.split(sent)
+    return pieces if len(pieces) > 1 and all(re.search(r'Linien?\s+N?\d', p) for p in pieces) else [sent]
+
+
+_PART = re.compile(r'^\W*(?:Linie\s+(?P<no>N?\d+)\s*[,:–-]?\s*)?(?:(?:Teil|Ast|Abschnitt)\s+)?(?P<part>Nord|Süd|Ost|West)(?:ast|teil|abschnitt|seite|en)?\s*:\s*(?P<rest>.+)$', re.I)
+
+
+def parts(item, line_nums):
+    """A line cut in two: "Linie 1 / Nord: Kannenstieg – Neustädter See / Süd: Sudenburg – Zoo"
+    -> {'1': [('Nord', ['Kannenstieg', 'Neustädter See']), ('Süd', ['Sudenburg', 'Zoo'])]}"""
+    out, cur = {}, line_nums(item.get('title'))
+    text = re.sub(r'(?<=\S)[ \t]+(?=(?:Nord|Süd|Ost|West)(?:ast|teil|abschnitt)?\s*:)', '\n', spaced(item.get('desc')))
+    for row in re.split(r'\n+', text):
+        m = _PART.match(row)
+        if not m:
+            h = re.match(r'^\W*(Linien?\s+N?\d[\dN,\s]*(?:und\s+N?\d+)?)\s*(?::|$)', row)
+            cur = line_nums(h.group(1)) if h else cur
+            continue
+        rest = re.sub(r'\b(?:fährt|fahren|verkehrt|verkehren|pendelt|pendeln|die|bahnen|bahn|nur|von|zwischen|haltestellen?|und\s+zurück)\b\s*', '', m.group('rest'), flags=re.I)
+        rest = re.sub(r'^\s*(?:bis|nach|zum|zur)\s+(?:zum\s+|zur\s+)?', '', rest.strip(' .'))
+        names = [x.strip(' .') for x in re.split(r'\s*(?:<?-+>|<-+>?|<>|↔|→|–|—)\s*|\s+-\s+|\s+(?:bis|nach|und)\s+(?:zum\s+|zur\s+)?', rest) if x.strip(' .')]
+        names = [re.sub(r'^(?:bis|nach|zum|zur|der|dem)\s+', '', x) for x in names]
+        if names and all(re.match(r'[A-ZÄÖÜ]', x) for x in names):
+            for n in line_nums('Linie ' + m.group('no')) if m.group('no') else cur:
+                out.setdefault(n, []).append((m.group('part').capitalize(), [names[0], names[-1]] if len(names) > 1 else names))
+    return {n: v for n, v in out.items() if len(v) > 1}
+
+
 def new_end(item, line_nums, every=()):
     """{'4': ['Messegelände']} from "Wir fahren zum Messegelände." / "verkehren nur bis Buckau (Wasserwerk)"."""
     out, cur = {}, line_nums(item.get('title')) or list(every)     # every: "Alle Linien fahren …"
@@ -395,16 +434,16 @@ def new_end(item, line_nums, every=()):
         h = _HEAD.match(row)
         if h:
             cur = line_nums(h.group(1)) or cur
-        for sent in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row):
+        for sent in [p for x in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row) for p in _by_line(x)]:
             if re.search(r'\b(?:über|zwischen|wieder|planmäßig|regulär|normal\w*)\b', sent, re.I):
                 continue
-            m = _END.search(sent) or _END_ROUND.search(sent)
+            m = _LINE_TO.search(sent) or _END.search(sent) or _END_ROUND.search(sent)
             if m:
                 to = [m.group('to').strip(' .')]
                 more = re.match(r'\s*(?:und|oder|bzw\.?|/)\s+(?:zum\s+|zur\s+|nach\s+|bis\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*)*)', sent[m.end():])
                 if more and re.search(r'abwechselnd|im\s+wechsel|wechselweise', sent, re.I):
                     to.append(more.group(1).strip(' .'))
-                for n in line_nums(sent[:m.start()]) or cur:
+                for n in line_nums(sent[:m.start('to')]) or cur:
                     out.setdefault(n, to)
     return out
 

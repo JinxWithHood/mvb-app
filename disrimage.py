@@ -644,7 +644,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         for n in ns_:
             final.setdefault(_clean_stop(n), []).append(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]))
     for n, who in final.items():
-        partly[n] = 'Endstation' + (f" {', '.join(who)}" if len(aff) > 1 else '')
+        half = [f"{(lines.get(k) or {}).get('short') or k.split(':', 1)[-1]} {t[0]}" for k, two in (item.get('split') or {}).items() for t in two if _clean_stop(t[2]) == n]
+        partly[n] = 'Endstation ' + ', '.join(half) if half else 'Endstation' + (f" {', '.join(who)}" if len(aff) > 1 else '')
     for n in sv:                                       # extra stop for one line, left out by another
         if lacks.get(n) and n not in final:
             partly[n] = 'ohne ' + ', '.join(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]) for k in lacks[n])
