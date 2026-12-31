@@ -9,7 +9,7 @@ import re
 
 _HEAD = re.compile(r'^\s*((?:Nacht|Straßenbahn|Bus)?linien?\b[^:.]{0,80}|Schienenersatzverkehr[^:.]{0,40}|SEV\s?\d+)\s*:', re.I)
 _OUT = re.compile(r'(?:nicht\s+(?:mehr\s+)?bediente|entfallende|nicht\s+angefahrene)\s+halte(?:stellen|punkte)?\s*(?:in\s+(?:Fahrt)?richtung\s+[^:.]{2,40}?\s*)?(?::|\bsind\b|\bist\b)\s*:?\s*(.+)', re.I)
-_OUT_SAID = re.compile(r'\bhaltestellen?\s+([A-ZÄÖÜ].+?)\s+(?:in\s+(?:Fahrt)?[Rr]ichtung\s+[^.]{2,40}?\s+)?(?:entf[aä]ll(?:en|t)|(?:wird|werden|kann|können)\s+(?:\w+\s+){0,3}nicht\s+(?:mehr\s+)?(?:bedient|angefahren))', re.I)
+_OUT_SAID = re.compile(r'\bhaltestellen?\s+([A-ZÄÖÜ].+?)\s+(?:in\s+(?:Fahrt)?[Rr]ichtung\s+[^.]{2,40}?\s+)?(?:entf[aä]ll(?:en|t)|(?:wird|werden|kann|können)\s+(?:[\w.-]+\s+){0,7}nicht\s+(?:mehr\s+)?(?:bedient|angefahren))', re.I)
 _ADD = re.compile(r'(?:zusätzlich(?:e)?(?:\s+(?:bediente|angefahrene))?|neu\s+bediente)\s+halte(?:stellen|punkte)?\s*:\s*(.+)', re.I)
 _NOISE = re.compile(r'^(?:und|sowie|zeitweise|teilweise|die|der|den|haltestellen?)\s+', re.I)
 

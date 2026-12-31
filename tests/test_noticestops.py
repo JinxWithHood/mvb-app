@@ -131,7 +131,8 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual(closed, {})
         self.assertEqual(pins[0]['label'], 'Auffahrt Sudenburger Wuhne')
         self.assertAlmostEqual(pins[0]['lat'], 52.118, 3)
-        for t in ('Die Haltestellen Arndtstr. und Westring entfallen.', 'Die Haltestellen Arndtstr. und Westring können leider nicht bedient werden.'):
+        for t in ('Die Haltestellen Arndtstr. und Westring entfallen.', 'Die Haltestellen Arndtstr. und Westring können leider nicht bedient werden.',
+                  'Die Haltestellen Arndtstr. und Westring können in Fahrtrichtung Olvenstedter Platz nicht bedient werden.'):
             self.assertEqual(ns.parse({'title': 'Linie 1: Unfall', 'desc': t}, b._line_nums)['1']['skipped'], ['Arndtstr', 'Westring'], t)
 
     def test_closed_stop(self):
