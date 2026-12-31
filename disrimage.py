@@ -689,7 +689,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         if not long_:
             continue
         x, y = _mid(max(cl_runs, key=len)) if cl_runs and len(item['closed']) == 1 else _mid([px(p) for p in long_])
-        text = f'Sperrung {street}'.strip()
+        shut_ = re.search(r'sperr|einbahn|nicht (?:befahrbar|passierbar)|bauarbeit|baustelle|neubau', f"{item.get('title')} {item.get('desc')}", re.I)
+        text = f"{'Sperrung' if shut_ else kind_name(item)} {street}".strip()
         tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
         side = tw / SS + 18
         for dx, dy in ((0, -30), (0, 30), (0, -56), (0, 56), (-side, -8), (side, 8), (-side, -34), (side, 34), (-side - 25, -10), (-side - 25, 22), (side + 45, -20), (side + 45, 20), (-60, -70), (60, 70),
@@ -907,7 +908,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         leg.append(('slow', AMBER, 'Hier dauert es länger'))
     if closed:
         st = str(item.get('starts') or '')
-        leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)'))
+        leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)' if re.search(r'sperr|einbahn|nicht (?:befahrbar|passierbar)|bauarbeit|baustelle|neubau', f"{item.get('title')} {item.get('desc')}", re.I) else 'Hier ist die Strecke zu'))
     if now_dots:
         st_ = str(item.get('starts') or '')
         nc = [lcol[k] for k in lcol if any(k in q[2] for q in now_dots)]

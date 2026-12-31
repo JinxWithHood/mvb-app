@@ -60,7 +60,7 @@ class Planned(unittest.TestCase):
         g = rs.tram_graph({'tracks': [N, S, stub], 'generated': 'stub'})
         wrong, right = [52.1158, 11.610], [52.117, 11.6095]
         a, c = [52.117, 11.606], [52.117, 11.614]
-        self.assertLess(min(p[0] for r in plannedway.plan(g, [N], [a, wrong, c], []) for p in r), 52.1165)
+        self.assertGreater(min(p[0] for r in plannedway.plan(g, [N], [a, wrong, c], []) for p in r), 52.1168)      # never in and straight back out
         runs = plannedway.plan(g, [N], [a, [wrong, right], c], [])
         self.assertGreater(min(p[0] for r in runs for p in r), 52.1168)
 

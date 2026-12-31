@@ -1,0 +1,157 @@
+[
+{
+"id": "zincke",
+"title": "Linie 2: Umleitung wegen Unfalls in der Zinckestraße",
+"desc": "Linie 2:Unfall in der Zinckestraße. Die Bahnen verkehren nur bis Buckau (Wasserwerk). Die Einrichtung eines Schienenersatzverkehrs (SEV) wird geprüft."
+},
+{
+"id": "hannov",
+"title": "Linie 6: Umleitung wegen Unfalls",
+"desc": "Linie 6:Unfall an der Hannoverschen Straße. Der Streckenabschnitt zwischen Westring und Diesdorf ist für den Straßenbahnverkehr gesperrt. Wir leiten um:Ab Hauptbahnhof fährt jede zweite Bahn über Olvenstedter Platz, Westring und Große Diesdorfer Straße zurück zum Herrenkrug. Jede andere zweite Bahn fährt zunächst über die Große Diesdorfer Straße und biegt am Westring zum Olvenstedter Platz ab, um "
+},
+{
+"id": "eisner",
+"title": "Linie 6: Umleitung wegen eines Unfalls",
+"desc": "Linie 6:Unfall an der Eisnerstraße. Wir fahren ab Westring über Europaring und Olvenstedter Platz, sowie über Damaschkeplatz, Europaring und Westring.Ein Bus fährt SEV zwischen Diesdorf und Westring."
+},
+{
+"id": "milch",
+"title": "Linie 1: Umleitung wegen Unfalls am Milchweg",
+"desc": "Linie 1:Unfall zwischen Milchweg und Klosterwuhne. Wir leiten um: Linie 1 fährt zum Neustädter See. Ein Bus fährt SEV zwischen Kastanienstraße und Kannenstieg."
+},
+{
+"id": "rd9",
+"title": "Linie 9: Verspätungen wegen Rettungsdiensteinsatzes",
+"desc": "Linie 9:Wegen Rettungsdiensteinsätzen steht derzeit eine Bahn an der Haltestelle Landgericht Richtung Hasselbachplatz sowie eine weitere am Nicolaiplatz Richtung Stadt. Es kommt zu Verspätungen."
+},
+{
+"id": "kloster",
+"title": "Linie 9: Verspätungen und Ausfälle wegen Rettungseinsatzes",
+"desc": "Linie 9:Rettungseinsatz an der Klosterwuhne Richtung Neustädter See. Es kommt zu Verspätungen und Ausfällen."
+},
+{
+"id": "wilh",
+"title": "Linien 3 und 4: Umleitung wegen Rettungswageneinsatzes",
+"desc": "Linien 3 und 4:Rettungswageneinsatz am Wilhelmstädter Platz Richtung Olvenstedter Platz. Wir leiten stadtauswärts um: Über Adelheidring, Große Diesdorfer Straße und Europaring."
+},
+{
+"id": "nordpark",
+"title": "Linie 2: Umleitung wegen eines LKW",
+"desc": "Linie 2:Ein Transporter versperrt den Gleisbereich kurz vor der Haltestelle Am Nordpark Richtung Stadt. Wir leiten über die Lüneburger Straße um. Dies betrifft nur die Fahrtrichtung Westerhüsen. Zur Info: Eine Bahn der Linie 2 steht hinter dem Transporter."
+},
+{
+"id": "ambros",
+"title": "Linien 1, 10 und 52: Umleitung wegen Unfalls",
+"desc": "Linien 1, 10, 52:Unfall (2x PKW) am Ambrosiusplatz. Wir leiten um:Linie 1:Ab Westringbrücke Richtung Stadt wie die Linie 10.Linie 10:Ab Hasselbachplatz Richtung Stadt wie die Linie 1. Ob der Bus der Linie 52 am Unfall vorbeikommt, prüfen wir aktuell."
+},
+{
+"id": "strecke6",
+"title": "Linie 6: Umleitung wegen einer Streckensperrung",
+"desc": "Linie 6:Der Streckenabschnitt zwischen Westring und Diesdorf ist für den Straßenbahnverkehr gesperrt. Wir leiten um:Jede zweite Bahn fährt über Olvenstedter Platz, Europaring und Große Diesdorfer Straße zurück zum Herrenkrug. Die anderen Bahnen der Linie 6 fahren den Kreis in entgegengesetzter Richtung: Ab Hauptbahnhof über Große Diesdorfer Straße, Westring, Europaring und Olvenstedter Platz zum Herrenkrug."
+},
+{
+"id": "altneu",
+"title": "Linie 2: Umleitung wegen eines Unfalls",
+"desc": "Linie 2:Unfall in Alte Neustadt. Wir leiten um: Ab Opernhaus über AOK, Agnetenstraße und Am Nordpark und wieder planmäßig zurück."
+},
+{
+"id": "flist",
+"title": "Linien 2 und 8: Umleitung aufgrund Störung",
+"desc": "Linien 2 und 8:Störung im Bereich Friedrich-List-Straße. Die Bahnen fahren nur bis Buckau (Wasserwerk). Ein Schienenersatzverkehr zwischen Buckau (Wasserwerk) und Westerhüsen ist nun eingerichtet."
+},
+{
+"id": "aokst",
+"title": "Linien 1, 9 und 10: Umleitung wegen Störung",
+"desc": "Linien 1, 9 und 10:Störung an der Haltestelle AOK. Wir leiten um: In Richtung Stadt über Agnetenstraße und Listemannstraße."
+},
+{
+"id": "wien",
+"title": "Linie 5: Umleitung wegen Unfalls und Mastschadens",
+"desc": "Linie 5:Unfall an der Wiener Straße (Oberleitungsmast beschädigt). Wir leiten um:In Richtung Messegelände ab Südring über Halberstädter Straße und Hasselbachplatz, ab Hasselbachplatz planmäßig. In Richtung Olvenstedt verkehren die Bahnen planmäßig."
+},
+{
+"id": "bebel",
+"title": "Linie 10: Umleitung wegen Unfalls",
+"desc": "Linie 10:Unfall im Bereich August-Bebel-Damm. Die Bahnen fahren nur zwischen Sudenburg und Betriebshof Nord."
+},
+{
+"id": "wien2",
+"title": "Linie 5: Umleitung wegen Unfalls an der Wiener Straße",
+"desc": "Linie 5:PKW im Gleis an der Wiener Straße, Ringunterführung Richtung Olvenstedt bzw. Südring. Wir leiten um über Hasselbachplatz , Hallische Straße zum Südring und weiter planmäßig nach Olvenstedt. #PKWimGleis"
+},
+{
+"id": "vkb",
+"title": "Linien 3 und 9: Umleitung wegen Rettungswageneinsatzes",
+"desc": "Linien 3 und 9:Rettungswageneinsatz an der Haltestelle Verkehrsbetriebe Richtung Olvenstedt und Neustädter See. Wir leiten um: Über Breiter Weg."
+},
+{
+"id": "bw",
+"title": "Linien 2, 5 und 10: Umleitung wegen einer Störung",
+"desc": "Linien 2, 5 und 10:Störung am Breiten Weg vom Hasselbachplatz Richtung Alter Markt. Umleitung über die Otto-von-Guericke-Straße. Die Gegenrichtung ist nicht betroffen."
+},
+{
+"id": "eiskel",
+"title": "Linien 1 und 10: Umleitung wegen Unfalls am Eiskellerplatz",
+"desc": "Linien 1 und 10:Unfall am Eiskellerplatz Richtung Sudenburg. Wir leiten um: Ab Südring über Westringbrücke, Halberstädter Straße, Hasselbachplatz und Otto-von-Guericke-Straße zum City Carré und weiter planmäßig."
+},
+{
+"id": "mittag",
+"title": "Linien 1, 9 und 10: Verzögerungen wegen Rettungswageneinsatzes",
+"desc": "Linien 1, 9 und 10:Wegen eines Rettungswageneinsatzes an der Mittagstraße kommt es zu Verzögerungen."
+},
+{
+"id": "jakob",
+"title": "Linien 4 und 6: Umleitung wegen Unfalls",
+"desc": "Linien 4 und 6:Unfall mit zwei Pkw in der Jakobstraße Richtung Stadt. Umleitung über den Nordbrückenzug. Die Gegenrichtung ist nicht betroffen."
+},
+{
+"id": "suedost",
+"title": "Linie 2: Verzögerungen wegen einer Streckensperrung",
+"desc": "Linie 2:Störung zwischen S-Bahnhof Südost und Westerhüsen. Wir stehen aktuell. Es geht in Kürze weiter."
+},
+{
+"id": "halb10",
+"title": "Linie 10: Umleitung wegen einer Störung",
+"desc": "Linie 10:Störung auf der Halberstädter Straße Richtung Südring. Wir leiten um:über Leipziger Straße, Raiffeisenstraße und Südring nach Sudenburg. Die stadteinwärtige Richtung ist nicht betroffen."
+},
+{
+"id": "kroaten",
+"title": "Linien 1 und 10: Verspätungen wegen einer Störung",
+"desc": "Linien 1 und 10:Störung zwischen Südring und Kroatenweg. Wir stehen aktuell. Es kommt zu Verspätungen. Wir bitten um Geduld."
+},
+{
+"id": "olvpl",
+"title": "Linien 3 und 4: Umleitung wegen eines Unfalls",
+"desc": "Linien 3 und 4:Unfall am Olvenstedter Platz. In Richtung Stadt leiten wir über Europaring, Westring und Große Diesdorfer Straße um. Ab Kölner Platz gilt die normale Linienführung. Die Gegenrichtung ist nicht betroffen."
+},
+{
+"id": "ovg9",
+"title": "Linie 9: Umleitung wegen einer Störung",
+"desc": "Linie 9:Störung auf der Otto-von-Guericke-Straße. Wir fahren in Richtung Hasselbachplatz über Breiter Weg."
+},
+{
+"id": "sudbg",
+"title": "Linien 1 und 10: Umleitung wegen Unfalls in Sudenburg",
+"desc": "Linien 1 und 10:Unfall mit zwei Pkw in Sudenburg. Sudenburg kann nicht angefahren werden. Wir leiten um: Linie 1: Ab Westringbrücke Richtung Stadt wie die Linie 10.Linie 10: Ab Hasselbachplatz Richtung Stadt wie die Linie 1. Zur Info: Ein Schienenersatzverkehr ist nicht möglich."
+},
+{
+"id": "uniplatz",
+"title": "Linien 1, 8, 9, 10 und 73: Umleitung wegen Unfalls am Universitätsplatz",
+"desc": "Linien 1, 8, 9, 10 und 73:Unfall am Universitätsplatz. Linien 1, 8, 9 und 10: Umleitung über Listemannstraße / Agnetenstraße. Linie 73: fährt über Weitlingstraße zur Listemannstraße. Die Haltestelle Opernhaus Richtung Olvenstedter Platz kann nicht bedient werden."
+},
+{
+"id": "picasso",
+"title": "Linie 1: Umleitung wegen eines Unfalls",
+"desc": "Aktualisierung, 7.50 Uhr:Ein Bus kann nun SEV fahren. Wir bitten um Geduld. Linie 1:Unfall an der Pablo-Picasso-Straße. Wir leiten um: Zum Neustädter See. Eine Bahn steht im Kannenstieg fest."
+},
+{
+"id": "bwsued",
+"title": "Linien 2, 5 und 10: Umleitung wegen eines Unfalls",
+"desc": "Linien 2, 5 und 10:Wegen eines Unfalls ist der Breite Weg Südabschnitt gesperrt. Wir leiten in beiden Richtungen über die Otto-von-Guericke-Straße um."
+},
+{
+"id": "wasserw",
+"title": "Linie 2: Verzögerungen wegen Unfalls am Wasserwerk",
+"desc": "Linie 2:Unfall am Buckau-Wasserwerk. Es kommt zu Verzögerungen nach Westerhüsen. Weitere Infos folgen."
+}
+]

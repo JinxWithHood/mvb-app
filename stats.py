@@ -169,7 +169,7 @@ class Stats:
                     continue
                 current.add(i)
                 rec = day['disr'].get(i)
-                text = ' '.join(str(it.get('desc') or it.get('text') or '').split())[:400]
+                text = ' '.join(str(it.get('desc') or it.get('text') or '').split())[:900]
                 done = _looks_done(it)
                 if rec is None:
                     rec = day['disr'][i] = {'title': str(it.get('title') or '')[:160], 'lines': list(it.get('lines') or [])[:20],
@@ -305,5 +305,7 @@ def _with_max(m, raw):
 def _looks_done(it):
     """Verkehrsmelder posts are edited to say 'erledigt' / 'aufgehoben' when they are over."""
     txt = f"{it.get('title') or ''} {it.get('desc') or it.get('text') or ''}".lower()
-    return any(w in txt for w in ('erledigt', 'aufgehoben', 'beendet', 'wieder planmäßig', 'wieder regulär',
-                                  'verkehrt wieder', 'fahren wieder', 'fährt wieder', 'behoben'))
+    if any(w in txt for w in ('erledigt', 'aufgehoben', 'beendet', 'wieder regulär', 'verkehrt wieder', 'fahren wieder', 'fährt wieder', 'behoben')):
+        return True
+    # "… über AOK, Agnetenstraße und wieder planmäßig zurück" tells the way round, it is not over
+    return any('wieder planmäßig' in s and not re.search(r'über|umleit|leiten|\bab\b|danach|zurück', s) for s in re.split(r'(?<=[a-zäöüß)])[.!?]\s*|\n', txt))

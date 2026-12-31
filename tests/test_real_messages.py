@@ -1,0 +1,94 @@
+"""Echte Meldungen (Statistik der App, Nov./Dez. 2026) auf dem echten Gleisnetz: Ort, Weg, Endstation, Richtung."""
+import gzip
+import json
+import os
+import time
+import unittest
+from unittest import mock
+
+import backend as b
+import routesnap as rs
+
+HERE = os.path.join(os.path.dirname(__file__), 'fixtures')
+
+# id: (Richtung, {Linie: {Enden des Wegs}}, {Linie, deren Ende entfällt: ein Halt dort}, Ort oder None)
+WANT = {
+    'zincke': ('', {}, {'2': 'Westerhüsen (Betriebshof)'}, None),
+    'hannov': ('', {'6': {'ZOB/Adelheidring', 'Westring'}}, {'6': 'Diesdorf'}, 'zwischen Westring und Diesdorf'),
+    'strecke6': ('', {'6': {'ZOB/Adelheidring', 'Westring'}}, {'6': 'Diesdorf'}, 'zwischen Westring und Diesdorf'),
+    'milch': ('', {'1': {'Klosterwuhne', 'Neustädter See'}}, {'1': 'Kannenstieg'}, 'zwischen Milchweg und Klosterwuhne'),
+    'picasso': ('', {'1': {'Klosterwuhne', 'Neustädter See'}}, {'1': 'Kannenstieg'}, 'Pablo-Picasso-Str.'),
+    'wilh': ('stadtauswärts', {'4': {'ZOB/Adelheidring', 'Albert-Vater-Str.'}}, {}, 'Wilhelmstädter Platz'),
+    'olvpl': ('Richtung Stadt', {'4': {'ZOB/Adelheidring', 'Albert-Vater-Str.'}}, {}, 'Olvenstedter Platz'),
+    'ambros': ('', {'1': {'Allee-Center', 'Südring'}, '10': {'Allee-Center', 'Südring'}}, {'1': 'Ambrosiusplatz', '10': 'Ambrosiusplatz'}, 'Ambrosiusplatz'),
+    'sudbg': ('', {'1': {'Allee-Center', 'Südring'}, '10': {'Allee-Center', 'Südring'}}, {'1': 'Ambrosiusplatz', '10': 'Ambrosiusplatz'}, 'Sudenburg'),
+    'altneu': ('', {'2': {'Opernhaus', 'Agnetenstr.'}}, {}, None),
+    'aokst': ('Richtung Stadt', {k: {'S-Bahnhof Neustadt (Tram)', 'Opernhaus'} for k in ('1', '9', '10')}, {}, 'AOK'),
+    'bebel': ('', {}, {'10': 'Rothensee'}, None),
+    'bw': ('Richtung Alter Markt', {k: {'Hasselbachplatz (Tram/Bus)', 'Allee-Center'} for k in ('2', '5', '10')}, {}, 'zwischen Hasselbachplatz und Alter Markt'),
+    'bwsued': ('', {k: {'Hasselbachplatz (Tram/Bus)', 'Allee-Center'} for k in ('2', '5', '10')}, {}, 'Breiter Weg Süd'),
+    'uniplatz': ('', {k: {'S-Bahnhof Neustadt (Tram)', 'Opernhaus'} for k in ('1', '9', '10')}, {}, 'Universität'),
+    'suedost': ('', {}, {}, 'zwischen S-Bahnhof Südost und Westerhüsen'),
+    'kroaten': ('', {}, {}, 'Südring – Sudenburg, Kroatenweg'),
+    'mittag': ('', {}, {}, 'Mittagstr.'),
+    'wasserw': ('', {}, {}, 'Buckau (Wasserwerk)'),
+}
+
+
+class RealMessages(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        with gzip.open(os.path.join(HERE, 'netz.json.gz'), 'rt') as f:
+            t = json.load(f)
+        cls.net = dict(t['net'], generated='fixture')
+        cls.lines = {l['key']: {'key': l['key'], 'short': l['short'], 'type': 'tram', 'color': l['color'], 'stops': {s[0]: s[1:3] for s in l['stops']},
+                                'shapes': {str(i): {'ts': time.time(), 'pts': p, 'st': []} for i, p in enumerate(l['shapes'])}} for l in t['trams']}
+        cls.stops = {}
+        for l in t['trams']:
+            for s in l['stops']:
+                cls.stops.setdefault(s[0], s[1:3])
+        with open(os.path.join(HERE, 'meldungen.json')) as f:
+            cls.messages = {m['id']: m for m in json.load(f)}
+
+    def build(self, mid):
+        own = lambda i, net=None: ({k[5:]: [s['pts'] for s in e['shapes'].values()] for k, e in b._known_lines().items()}, set(self.lines))
+        g = b._disruption_geometry
+        g_ = lambda *a, **k: g(*a, **dict(k, geocode=self.street))
+        with mock.patch.dict(b._line_shapes, {'lines': self.lines, 'loaded': True}), mock.patch.object(b, '_snap_network', return_value=self.net), \
+                mock.patch.object(b, '_normal_lines', own), mock.patch.object(b, '_street_geometry', self.street), \
+                mock.patch.object(b, '_disruption_geometry', g_), mock.patch.dict(b._nways, {'state': {}}):
+            return b._build_disruption_map([dict(self.messages[mid], time='x', lines=[], critical=False)], keep=False)['items'][0]
+
+    def street(self, name):
+        way = {'Agnetenstraße': ('AOK', 'Agnetenstr.', 'Am Nordpark'), 'Listemannstraße': ('Opernhaus', 'Listemannstr.', 'Universitätsbibliothek'),
+               'Große Diesdorfer Straße': ('Westring', 'Eisnerstr.', 'Westfriedhof'), 'August-Bebel-Damm': ('Betriebshof Nord/AMROC', 'Rothensee')}.get(name)
+        out = []
+        for x, y in zip(way or (), (way or ())[1:]):
+            out += [list(p) for p in rs.tram_graph(self.net).path(self.stops[x], self.stops[y]) or []]
+        return [out] if out else []
+
+    def test_all(self):
+        near = lambda p: min(self.stops, key=lambda n: rs.dist(self.stops[n], p))
+        for mid, (way, planned, lost, place) in WANT.items():
+            with self.subTest(mid):
+                it = self.build(mid)
+                self.assertEqual(it['oneway'], way)
+                for n, ends in planned.items():
+                    runs = it['planned'].get('tram:' + n) or []
+                    self.assertEqual(len(runs), 1, (n, runs))
+                    self.assertEqual({near(runs[0][0]), near(runs[0][-1])}, ends)
+                for n, stop in lost.items():
+                    self.assertIn('tram:' + n, it['cut'])
+                    self.assertIn(stop, [x[0] for x in it['skipped']['tram:' + n]])
+                if not lost:
+                    self.assertEqual(it['cut'], {})
+                if place:
+                    self.assertEqual(it['pins'][0]['label'], place)
+
+    def test_arrow_points_the_way_the_tram_runs(self):
+        it = self.build('bw')
+        run = it['planned']['tram:2'][0]
+        self.assertLess(rs.dist(run[0], self.stops['Hasselbachplatz (Tram/Bus)']), 250)          # towards Alter Markt
+
+    def test_unclear_way_is_not_drawn(self):
+        self.assertNotIn('tram:10', self.build('eiskel')['planned'])

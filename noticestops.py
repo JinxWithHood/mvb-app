@@ -103,7 +103,7 @@ DELAY = re.compile(r'\b(?:verzögerung|verspätung|behinderung|fahrzeitverlänge
 WHOLE_NET = re.compile(r'\balle\w*\s+(?:straßenbahn|tram|bus)?-?\s*linien\b[^.!?\n]{0,30}\b(?:stadtgebiet|liniennetz|netz|magdeburg)|\b(?:im|ins)\s+(?:gesamten?|ganzen?)\s+(?:stadtgebiet|liniennetz|netz)', re.I)
 
 
-_MORE_THAN_SLOW = re.compile(r'sperr|umleit|umgeleitet|umgelenkt|umfahr|ersatz|\bsev\b|entf[aä]ll|ausfall|ausfäll|unterbroch|unterbrech|eingestellt|befahrbar|passierbar|'
+_MORE_THAN_SLOW = re.compile(r'sperr|umleit|umgeleitet|umgelenkt|umfahr|ersatz|\bsev\b|entf[aä]ll|unterbroch|unterbrech|eingestellt|befahrbar|passierbar|'
                              r'nicht\s+(?:bedient|angefahren|möglich)|blockier|verlegt|nur\s+bis|pendel', re.I)
 
 
@@ -132,7 +132,9 @@ def sections(item):
 
 def spaced(text):
     """"SEV 40:Vom 11.01." -> "SEV 40: Vom 11.01." (the site glues bold words to the next one)"""
-    return re.sub(r'([:.!?])(?=[A-ZÄÖÜ–][\wäöüß\s])', r'\1 ', text or '')
+    t = re.sub(r'([:.!?])(?=[A-ZÄÖÜ–][\wäöüß\s])', r'\1 ', text or '')
+    # "… wie die Linie 10. Linie 10: Ab …": every line gets its own row
+    return re.sub(r'(?<=[.!?:])[ \t]*(?=(?:Linien?|SEV)\s+N?\d[\dN,\s]*(?:und\s+N?\d+\s*)?:)', '\n', t)
 
 
 @functools.lru_cache(maxsize=6000)
@@ -184,6 +186,9 @@ def _names(text):
         while _NOISE.match(part):
             part = _NOISE.sub('', part)
         part = re.sub(r'\s*/\s*', '/', part).strip(' .')
+        part = re.sub(r'^(?:über|weiter|danach|dann)\s+(?=[A-ZÄÖÜ])|\s+(?:in\s+)?(?:[Ff]ahrt)?[Rr]ichtung\s.*$|\s+zurück(?:\s.*)?$', '', part)
+        if re.search(r'planmäßig|normal|regulär|^wieder\b|^weiter\b', part):          # "ab Hasselbachplatz planmäßig"
+            continue
         if 3 <= len(part) <= 60:
             out.append(part)
     return out
@@ -213,7 +218,7 @@ def locate(names, stops):
     by = {norm(n): (n, p) for n, p in stops.items()}
     parts = {}
     for n, p in stops.items():
-        for x in {*norm(n).split('/'), norm(n).split(',')[0]}:      # "Alte Neustadt, Lostauer Str." -> "Alte Neustadt"
+        for x in {*norm(n).split('/'), norm(n).split(',')[0], *(re.split(r',\s*', norm(n))[1:] if n.split(',')[0] in _DISTRICTS else ())}:      # "Alte Neustadt, Lostauer Str." -> "Alte Neustadt"
             parts.setdefault(x, []).append((n, p))
     out = []
     for name in names:
@@ -241,6 +246,10 @@ def _places(text):
     out = []
     for n in _names(text + ' '):
         n = re.sub(r'^(?:die|den|das|der|dem)\s+', '', n)
+        two = n.split('/')                             # "Listemannstraße / Agnetenstraße": two streets, not a stop
+        if len(two) == 2 and all(re.search(r'str(?:aße|\.)?$', x) for x in two) and norm(n) not in _RENAMED:
+            out += two
+            continue
         out += _STRETCH.get(n.lower()) or _STRETCH.get(norm(n)) or [n]
     return out
 
@@ -265,7 +274,7 @@ def via(item, line_nums, every=()):
         if h:
             cur = line_nums(h.group(1)) or cur
             rest = row[h.end():].strip()               # "Linie 2: City Carré, Otto-von-Guericke-Str." - just the places
-            if rest and not re.search(r'\b(?:über|fähr\w*|fahr\w*|verkehr\w*|wegen|nicht|wird|werden|ist|sind|kommt|haltestellen?|gleich\w*|wie)\b|\d', rest, re.I):
+            if rest and not re.search(r'\b(?:über|fähr\w*|fahr\w*|verkehr\w*|wegen|nicht|wird|werden|ist|sind|kommt|haltestellen?|gleich\w*|wie|störung|unfall|zwischen|\w*einsatz|steh\w*|bereich|ab)\b|\d', rest, re.I):
                 names = _places(rest)
                 if len(names) > 1 or (names and re.search(r'folgende\s+(?:linienführung|umleitung|fahrwege?)', item.get('desc') or '', re.I)):
                     for n in cur:
@@ -282,29 +291,100 @@ def via(item, line_nums, every=()):
     return out
 
 
+_TOWARDS = re.compile(r'(?:[Ff]ahrt)?[Rr]ichtung\s+([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)')
+_AS_USUAL = re.compile(r'nicht\s+(?:davon\s+)?(?:betroffen|beeinträchtigt)|planmäßig\.?$|(?:verkehr|fahr|fähr)\w*[^.]*\b(?:planmäßig|normal|regulär)', re.I)
+
+
 def one_way(item):
     """'stadtauswärts' / 'stadteinwärts' / 'Richtung …' when only that direction is affected, else ''."""
     t = f"{item.get('title') or ''}. {spaced(item.get('desc'))}"
-    if re.search(r'beide[nr]?\s+(?:Fahrt)?richtungen', t, re.I):
+    if re.search(r'beide[nr]?\s+(?:Fahrt)?richtungen|\bwie\s+(?:die\s+)?Linie\s+\d|jede\s+(?:zweite|andere)', t, re.I):
         return ''
-    found = {m.group(0).lower() for m in re.finditer(r'\bstadt(?:aus|ein)wärts\b', t, re.I)}
-    # "In Richtung Kastanienstraße ab …", "nicht bediente Haltestellen in Richtung Kastanienstraße": always the same one
-    to = [m.group(1) for m in re.finditer(r'(?:[Ff]ahrt)?[Rr]ichtung\s+([A-ZÄÖÜ][\wäöüß.-]*(?:\s+[A-ZÄÖÜ][\wäöüß.-]*)*)', t)]
-    if not found and len(to) > 1 and len({flat(x) for x in to}) == 1:
-        return f'Richtung {to[0].strip(" .")}'
+    sents = re.split(r'(?<=[A-Za-zäöüß)][.!?])\s+(?=[A-ZÄÖÜ])|\n+', t)
+    free = [s_ for s_ in sents if _AS_USUAL.search(s_) and not re.search(r'über|umleit|leiten', s_, re.I)]
+    about = ' '.join(s_ for s_ in sents if s_ not in free)
+    word = lambda text: {re.sub(r'(?<=wärts)e\w*$', '', m.group(0).lower()) for m in re.finditer(r'\bstadt(?:aus|ein)wärt(?:s|ige\w*)\b', text, re.I)}
+    found = {'stadteinwärts' if w.startswith('stadtein') else 'stadtauswärts' for w in word(about)}
+    other = {'stadteinwärts' if w.startswith('stadtein') else 'stadtauswärts' for w in word(' '.join(free))}
     if len(found) == 1:
         return found.pop()
-    if re.search(r'gegenrichtung\s+(?:ist\s+|sind\s+|bleibt\s+)?(?:davon\s+)?nicht\s+betroffen|gegenrichtung\s+(?:verkehrt|fährt)[^.]*(?:normal|planmäßig|regulär)', t, re.I) and not found:
-        m = re.search(r'(?:Fahrt)?richtung\s+([A-ZÄÖÜ][\wäöüß./ -]{2,30}?)(?=[,.;:]|\s+(?:ist|sind|wird|werden|kommt|gesperrt|nicht)\b|$)', t)
-        return f'Richtung {m.group(1).strip()}' if m else 'nur eine Richtung'
+    if len(other) == 1 and not found:                  # "Die stadteinwärtige Richtung ist nicht betroffen."
+        return 'stadtauswärts' if other.pop() == 'stadteinwärts' else 'stadteinwärts'
+    if re.search(r'gegenrichtung\s+(?:ist\s+|sind\s+|bleibt\s+)?(?:davon\s+)?nicht\s+betroffen|gegenrichtung\s+(?:verkehrt|fährt)[^.]*(?:normal|planmäßig|regulär)|betrifft\s+nur', t, re.I):
+        hit = [s_ for s_ in sents if re.search(r'betrifft\s+nur', s_)] or [about]
+        m = _TOWARDS.search(hit[0])
+        return f'Richtung {m.group(1).strip(" .")}' if m else 'nur eine Richtung'
+    if any(re.search(r'\büber\b', s_) and not _TOWARDS.search(s_) for s_ in sents if s_ not in free):
+        return ''                                      # a way round without a direction: for both
+    # the direction of the diversion, or of the stops left out: "In Richtung Messegelände ab …", "betrifft nur die Fahrtrichtung …"
+    to = [m.group(1).strip(' .') for s_ in sents if s_ not in free for m in _TOWARDS.finditer(s_)
+          if re.search(r'über\b|umleit|leiten|\bab\b|nicht\s+(?:\w+\s+){0,2}(?:bedien|angefahr)|betrifft\s+nur', s_, re.I)
+          and not re.search(r'^\s*Linien?\s+[\d, und]+:\s*(?:Unfall|Störung|\w*einsatz)', s_)]
+    if to and len({flat(x) for x in to}) == 1:
+        return f'Richtung {to[0]}'
     return ''
+
+
+_STRETCH_OF = re.compile(r'\bzwischen\s+(?:den\s+Haltestellen\s+|der\s+Haltestelle\s+|dem\s+|der\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ(][\wäöüß./()-]*)*)\s+und\s+'
+                         r'(?:dem\s+|der\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ(][\wäöüß./()-]*)*)')
+
+
+def stretch(item):
+    """('Westring', 'Diesdorf') from "Der Streckenabschnitt zwischen Westring und Diesdorf ist gesperrt" /
+    "Störung zwischen S-Bahnhof Südost und Westerhüsen" - not from "Ein Bus fährt SEV zwischen …"."""
+    for s_ in re.split(r'(?<=[A-Za-zäöüß)][.!?])\s+(?=[A-ZÄÖÜ])|\n+', f"{item.get('title') or ''}\n{spaced(item.get('desc'))}"):
+        m = _STRETCH_OF.search(s_) or re.search(r'\bvom?\s+(?:der\s+)?([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)\s+[Rr]ichtung\s+([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)', s_)
+        if m and re.search(r'sperr|störung|unfall|einsatz|unterbroch|nicht\s+(?:bedien|befahr)|schaden|blockier|arbeiten', s_, re.I) \
+                and not re.search(r'\bSEV\b|ersatz|\bbus(?:se)?\b|pendel', s_[:m.end()], re.I):
+            return tuple(x.strip(' .') for x in m.groups())
+    return None
+
+
+def way_ends(item, line_nums):
+    """{'5': ('Südring', 'Hasselbachplatz')}: "ab Südring über …", "über … zum Südring": where the way round begins and ends."""
+    out = {}
+    for row in re.split(r'\n+', spaced(item.get('desc'))):
+        for s_ in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row):
+            v = re.search(r'\b[üÜ]ber\b', s_)
+            if not v:
+                continue
+            a = re.search(r'\b[Aa]b\s+(?:der\s+|dem\s+)?([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)\s+(?:\w+\s+){0,3}$', s_[:v.start()])
+            z = re.search(r'(?<!zurück )\b(?:zum|zur)\s+([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)', s_[v.end():]) or re.search(r'\bab\s+([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)\s+(?:\w+\s+)?planmäßig', s_[v.end():])
+            head = _HEAD.match(row)
+            for n in (line_nums(head.group(1)) if head else []) or line_nums(item.get('title')):
+                out.setdefault(n, (a and a.group(1), z and z.group(1)))
+    return out
+
+
+def only_between(item, line_nums):
+    """{'10': ['Sudenburg', 'Betriebshof Nord']} from "Die Bahnen fahren nur zwischen Sudenburg und Betriebshof Nord."""
+    out = {}
+    for row in re.split(r'\n+', spaced(item.get('desc'))):
+        m = re.search(r'\b(?:fahren|fährt|verkehr\w+)\s+(?:\w+\s+)?nur\s+(?:noch\s+)?' + _STRETCH_OF.pattern, row)
+        if m:
+            for n in line_nums(row[:m.start()]) or line_nums(item.get('title')):
+                out[n] = [m.group(1).strip(' .'), m.group(2).strip(' .')]
+    return out
+
+
+def place_pos(name, text):
+    """Where a stop is named as a PLACE in the text (flat()): not "Richtung X", "nach X", "ab X", "bis X".
+    -> position, or None when it is never named that way."""
+    best = None
+    for f in {flat(name), *[flat(x) for x in str(name).split('/') if len(x) > 7]}:
+        i = text.find(f) if len(f) >= 3 else -1
+        while i >= 0:
+            if not re.search(r'\b(?:richtung|nach|ab|bis|zum|zur|uber|über)\s+(?:zu[mr]?\s+|haltestelle\s+)?(?:[\wäöü ]{3,30}\s(?:und|bzw)\s)?$', text[:i]) and (best is None or i < best):
+                best = i
+            i = text.find(f, i + 1)
+    return best
 
 
 _END = re.compile(r'\b(?:fahren|fährt|verkehrt|verkehren|enden|endet|wenden|wendet)\b(?P<mid>[^.!?]{0,40}?)\b(?:bis|zum|zur|nach|an\s+der|am|in)\s+'
                   r'(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s*/\s*[A-ZÄÖÜ][\wäöüß.-]*|\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
 
 
-_END_ROUND = re.compile(r'\b(?:(?:wird|werden)\s+(?:\w+\s+)?|[Uu]mleitung\s+)(?:bis\s+)?(?:zum|zur|nach|bis)\s+(?:Haltestelle\s+)?'
+_END_ROUND = re.compile(r'\b(?:(?:wird|werden)\s+(?:\w+\s+)?|[Uu]mleitung\s+|leiten\s+(?:\w+\s+)?um:?\s+)(?:bis\s+)?(?:[Zz]um|[Zz]ur|[Nn]ach|[Bb]is)\s+(?:Haltestelle\s+)?'
                         r'(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)(?=\s+(?:umgeleitet|umgelenkt|geführt|geleitet)|\s*[.!]?\s*$)')
 
 
