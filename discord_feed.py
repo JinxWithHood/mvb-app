@@ -19,9 +19,9 @@ KEEP_SENT = 24 * 3600
 MISSING_ROUNDS = 2     # a message must be gone this many looks in a row before it counts as over
 UPDATE_GAP = 30 * 60   # at most one "aktualisiert" per message and half hour
 
-EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': '🎪', 'defect': '⚠️', 'parked': '🚗',
+EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': '🎪', 'defect': '⚠️', 'parked': '🚗', 'blocked': '🚗', 'closure': '⛔',
          'weather': '🌩️', 'other': '⚠️'}
-KIND_LABEL = {'accident': 'Unfall', 'parked': 'Falschparker', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
+KIND_LABEL = {'accident': 'Unfall', 'parked': 'Falschparker', 'blocked': 'Gleis blockiert', 'closure': 'Sperrung', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
               'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung'}
 RED, AMBER, GREEN, BLUE = 0xDC2626, 0xF59E0B, 0x16A34A, 0x2563EB
 
@@ -271,12 +271,16 @@ def _line_text(keys, meta):
     return ' · '.join(out)
 
 
-def _stop_text(by_line, meta):
+def _stop_text(by_line, meta, derived=()):
     rows = []
     if by_line and len({tuple(str(s[0]) for s in v) for v in by_line.values()}) == 1:
         by_line = dict([next(iter(by_line.items()))])     # the same for all lines: say it once
     for k, stops in (by_line or {}).items():
-        names = ' · '.join(re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', str(s[0]), flags=re.I) for s in stops)
+        if k in derived and len(stops) > 7:            # half a line: "A bis B"
+            clean = lambda n: re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', str(n), flags=re.I)
+            names = f"{clean(stops[0][0])} bis {clean(stops[-1][0])} ({len(stops)} Halte)"
+        else:
+            names = ' · '.join(re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', str(s[0]), flags=re.I) for s in stops)
         short = (meta.get(k) or {}).get('short') or k.partition(':')[2]
         rows.append(f"**{short}:** {names}" if len(by_line) > 1 else names)
     return _clip('\n'.join(rows), 1000)
@@ -330,16 +334,20 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         span = ' '.join(([f"ab {de(it['from'])}"] if it.get('from') and not it.get('until') else [f"{de(it['from'])}"] if it.get('from') else [])
                         + ([f"bis {de(it['until'])}"] if it.get('until') else []))
         fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
-    for k, end in (it.get('ends') or {}).items():
-        fields.append({'name': '🏁 Neue Endstation', 'value': f"**{(meta.get(k) or {}).get('short') or k.partition(':')[2]}** fährt nur bis {end}"
-                       if not (it.get('planned') or {}).get(k) else f"**{(meta.get(k) or {}).get('short') or k.partition(':')[2]}** fährt nach {end}", 'inline': True})
+    rows = []
+    for k, ends in (it.get('ends') or {}).items():
+        no = (meta.get(k) or {}).get('short') or k.partition(':')[2]
+        rows.append(f"**{no}** fährt abwechselnd nach {' und '.join(ends)}" if len(ends) > 1 else
+                    f"**{no}** fährt {'nach' if (it.get('planned') or {}).get(k) else 'nur bis'} {ends[0]}")
+    if rows:
+        fields.append({'name': '🏁 Neue Endstation', 'value': _clip('\n'.join(rows), 1000), 'inline': False})
     if it.get('served'):
         fields.append({'name': '🟢 Zusätzliche Halte' + (' voraussichtlich' if it.get('derived') else '') + (f" ({it['oneway']})" if it.get('oneway') else ''), 'value': _stop_text(it['served'], meta), 'inline': False})
     if it.get('oneway'):
         fields.append({'name': 'Betroffen', 'value': f"nur {it['oneway']}" if not it['oneway'].startswith('nur') else it['oneway'], 'inline': True})
     if it.get('skipped'):
         lost = 'Halte entfallen voraussichtlich' if it.get('derived') else 'Halte entfallen'
-        fields.append({'name': f"🔴 {lost}" + (f" ({it['oneway']})" if it.get('oneway') else ''), 'value': _stop_text(it['skipped'], meta), 'inline': False})
+        fields.append({'name': f"🔴 {lost}" + (f" ({it['oneway']})" if it.get('oneway') else ''), 'value': _stop_text(it['skipped'], meta, it.get('derived') or ()), 'inline': False})
     emb = {'title': _clip(head + title, 256), 'description': _clip(it.get('desc') or '', 1800) or None,
            'color': BLUE if kind == 'update' else (RED if crit else AMBER), 'fields': fields,
            'image': {'url': f'attachment://{image_name}'}, 'footer': footer, 'timestamp': ts}

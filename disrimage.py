@@ -30,7 +30,7 @@ MUTED = (100, 110, 122)
 CARD = (255, 255, 255)
 
 KIND_LABEL = {
-    'parked': 'Falschparker',
+    'blocked': 'Gleis blockiert', 'closure': 'Sperrung',    'parked': 'Falschparker',
     'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
     'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung',
 }
@@ -340,9 +340,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
         def near_core(p, m=1250):
             return math.hypot((p[0] - mid[0]) * 111320, (p[1] - mid[1]) * 111320 * math.cos(math.radians(mid[0]))) < m
-        reach = 3000 if item.get('cut') else 1250      # a new end of the line: show the way there
-        focus = core + [p for runs in detour.values() for r in runs for p in r if near_core(p, reach)]
-        focus += [p for runs in (item.get('cut') or {}).values() for r in runs for p in r if near_core(p, reach)]
+        # a new end of the line, or a loop that is not too big, is shown whole; else a close-up
+        focus = list(core)
+        for k, runs in detour.items():
+            for r in runs:
+                whole = max(math.hypot((p[0] - mid[0]) * 111320, (p[1] - mid[1]) * 68300) for p in r) < (4600 if k in (item.get('ends') or {}) else 2200)
+                focus += r if whole else [p for p in r if near_core(p)]
+        focus += [p for runs in (item.get('cut') or {}).values() for r in runs for p in r if near_core(p, 3000 if not closed else 1250)]
+        focus += [[p['lat'], p['lon']] for p in pins]
         if not closed:
             focus += [[q['lat'], q['lon']] for q in named if near_core([q['lat'], q['lon']])]
     else:
@@ -571,7 +576,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         _line(d, r, (255, 255, 255, 255), 12 * SS)
     for r in cl_runs:
         _line(d, _dp(r, .8 * SS), RED + (255,), 8 * SS, dash=(0.1, 12 * SS))
-    pin_px = [_mid(max(cl_runs, key=len))] if cl_runs else [px((p['lat'], p['lon'])) for p in pins[:1]]
+    pin_px = [_mid(max(cl_runs, key=len))] if cl_runs and not any(p.get('spot') for p in pins) else [px((p['lat'], p['lon'])) for p in pins[:1]]
     for run in closed:
         if len(run) == 1:
             x, y = px(run[0])
@@ -611,16 +616,20 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     for k in lcol:
         for t in (item.get('skipped') or {}).get(k) or []:
             lacks.setdefault(_clean_stop(t[0]), []).append(k)
-    for k, n in (item.get('ends') or {}).items():
-        partly[_clean_stop(n)] = 'Endstation'
+    final = {}
+    for k, ns_ in (item.get('ends') or {}).items():
+        for n in ns_:
+            final.setdefault(_clean_stop(n), []).append(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]))
+    for n, who in final.items():
+        partly[n] = 'Endstation' + (f" {', '.join(who)}" if len(aff) > 1 else '')
     for n in sv:                                       # extra stop for one line, left out by another
-        if lacks.get(n):
+        if lacks.get(n) and n not in final:
             partly[n] = 'ohne ' + ', '.join(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]) for k in lacks[n])
     for n, p in sk.items():
         without = lacks.get(n) or []
         still = [k for k, g_ in ways_.items() if k not in without and g_.at(p)
                  and any(_clean_stop(t[0]) == n for t in (lines.get(k) or {}).get('stops') or [])]
-        if still:
+        if still and n not in final:
             partly[n] = 'ohne ' + ', '.join(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]) for k in without)
     inside = lambda p: 0 < p[0] < W * SS and 0 < p[1] < H * SS
     if sv or sk:
@@ -648,7 +657,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         long_ = max((r for r in runs if len(r) >= 2), key=len, default=None)
         if not long_:
             continue
-        x, y = pin_px[0] if cl_runs and len(item['closed']) == 1 else _mid([px(p) for p in long_])
+        x, y = _mid(max(cl_runs, key=len)) if cl_runs and len(item['closed']) == 1 else _mid([px(p) for p in long_])
         text = f'Sperrung {street}'.strip()
         tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
         side = tw / SS + 18

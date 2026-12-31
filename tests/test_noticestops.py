@@ -40,13 +40,35 @@ class NoticeStops(unittest.TestCase):
     def test_new_end_of_the_line(self):
         import backend as b
         f = lambda t, d: ns.new_end({'title': t, 'desc': d}, b._line_nums)
-        self.assertEqual(f('Linie 4: Falschparker in Cracau', 'Linie 4: Falschparker in Cracau. Wir fahren zum Messegelände.'), {'4': 'Messegelände'})
-        self.assertEqual(f('Linie 2: Unfall', 'Die Bahnen verkehren nur bis Buckau (Wasserwerk). SEV wird geprüft.'), {'2': 'Buckau (Wasserwerk)'})
+        self.assertEqual(f('Linie 4: Falschparker in Cracau', 'Linie 4: Falschparker in Cracau. Wir fahren zum Messegelände.'), {'4': ['Messegelände']})
+        self.assertEqual(f('Linie 2: Unfall', 'Die Bahnen verkehren nur bis Buckau (Wasserwerk). SEV wird geprüft.'), {'2': ['Buckau (Wasserwerk)']})
         self.assertEqual(f('Linie 2: Unfall', 'Wir fahren wieder in normaler Linienführung.'), {})
         self.assertEqual(ns.new_end(MSG, b._line_nums), {})
         stops = {'Cracau, Pechauer Platz': (52.1, 11.6), 'Am Cracauer Tor': (52.2, 11.6)}
         self.assertEqual(ns.district({'title': 'Falschparker in Cracau'}, stops), ('Cracau', [[52.1, 11.6]]))
         self.assertEqual(ns.district({'title': 'Unfall in der Zinckestraße'}, stops), ('', []))
+
+    def test_the_way_people_write(self):
+        import backend as b
+        P = lambda d, t='': {'title': t, 'desc': d}
+        m = P('Die Linie 1 verkehrt nach Herrenkrug\nDie Linie 9 verkehrt über Nordbrückenzug und Strombrückenzug\nDie Linie 10 verkehrt nach Alte Neustadt', 'Breiter Weg Nordabschnitt gesperrt')
+        self.assertEqual(ns.new_end(m, b._line_nums), {'1': ['Herrenkrug'], '10': ['Alte Neustadt']})
+        self.assertEqual(ns.via(m, b._line_nums), {'9': ['Askanischer Platz', 'Gartenstr.', 'Turmschanzenstr./Friedensbrücke', 'Jerichower Platz', 'Heumarkt', 'Zollbrücke', 'Allee-Center']})
+        self.assertEqual([x[0] for x in ns.sections(m)], ['Breiter Weg Nord'])
+        m = P('Ab Alter Markt folgende Linienführung\nLinie 2: City Carre, Otto-von-Guericke Str.\nLinie 5: City Carre, Hbf/Willy-Brandt-Platz, Otto-von-Guericke Str.\n'
+              'Linie 10: Gleiche Linienführung wie Linie 1', 'Breiter Weg Südabschnitt gesperrt')
+        self.assertEqual({k: len(v) for k, v in ns.via(m, b._line_nums).items()}, {'2': 2, '5': 3})
+        self.assertEqual(ns.same_as(m, b._line_nums), {'10': '1'})
+        self.assertEqual(b._disr_line_keys(m, {f'tram:{n}' for n in range(1, 11)}), ['tram:2', 'tram:5', 'tram:10'])
+        m = P('Aber es ist Hallische Str. gesperrt.\nLinie 9 verkehrt ab City Carre über Adelheidring, Große Diesdorfer Str., Südring, Wiener Str und danach wieder normale Linienführung\n'
+              'Linie 10 verkehrt abwechselnd zum Hauptbahnhof und Buckau.', 'PKW im Gleis S-Bahnhof Buckau')
+        self.assertEqual(ns.new_end(m, b._line_nums), {'10': ['Hauptbahnhof', 'Buckau']})
+        self.assertEqual([ns.norm(x) for x in ns.via(m, b._line_nums)['9']], ['adelheidring', 'große diesdorfer str', 'südring', 'wiener str'])
+        self.assertEqual([s for s, r in b._streets_in(m) if r == 'closed'], ['Hallische Straße'])
+        self.assertEqual(b._disruption_kind(m), 'blocked')
+        stops = {'City Carré': (1, 1), 'Hauptbahnhof/Kölner Platz': (2, 2), 'Hauptbahnhof/Willy-Brandt-Platz': (3, 3), 'Alte Neustadt, Lostauer Str.': (4, 4),
+                 'Herrenkrug (Tram)': (5, 5), 'Buckau (Wasserwerk)': (6, 6)}
+        self.assertEqual([x[1] for x in ns.locate(['City Carre', 'Hauptbahnhof', 'Hbf/Willy-Brandt-Platz', 'Alte Neustadt', 'Herrenkrug', 'Buckau'], stops)], [1, 3, 4, 5, 6])     # both spellings of the station are one stop
 
     def test_one_direction(self):
         self.assertEqual(ns.one_way({'desc': 'Unfall an der AOK stadtauswärts. Die Gegenrichtung ist nicht betroffen.'}), 'stadtauswärts')
