@@ -908,7 +908,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
     # footer strip: brand + time (left), sources (right)
     now = now or datetime.datetime.now()
-    left = f"Magdeburg Mobil · Live-Karte · {now.strftime('%d.%m.%Y %H:%M')} Uhr" + ('  ·  BEISPIEL' if sample else '')
+    left = f"Magdeburg Mobil · Live-Karte · {now.strftime('%d.%m.%Y %H:%M')} Uhr" + ('  ·  TEST' if sample else '')
     right = ('Karte © Esri · ' if have_map else '') + 'Daten © OpenStreetMap-Mitwirkende · Meldung: MVB-Verkehrsmelder · inoffiziell'
     fy0 = (H - 34) * SS
     d.rectangle((0, fy0, W * SS, H * SS), fill=(17, 24, 39, 222))

@@ -6344,7 +6344,8 @@ def _section_geometry(names, stops, net):
     return [way[6:-6]] if len(way) > 20 else []
 
 
-def _build_disruption_map(items):
+def _build_disruption_map(items, keep=True):
+    """keep=False: only try something out (/stoerung_test), the live map must not see it."""
     lines = _known_lines()
     net = _snap_network() or {}
     today = datetime.datetime.now(local_tz).date()
@@ -6479,7 +6480,8 @@ def _build_disruption_map(items):
                     'detour': detour, 'closed': closed, 'stops': named, 'pins': pins})
     now = time.time()
     data = {'items': out, 'ts': int(now * 1000)}
-    _disr_map_cache.update(ts=now, data=data)
+    if keep:
+        _disr_map_cache.update(ts=now, data=data)
     return data
 
 
@@ -6563,7 +6565,7 @@ class _Tiles:
             list(ex.map(lambda w: self(*w), wanted))
 
 
-def _disruption_png(item):
+def _disruption_png(item, sample=False):
     """Kartenausschnitt zu einer Meldung (immer mit dem neuesten bekannten Linienweg)."""
     import disrimage
     fresh = next((i for i in (_disr_map_cache.get('data') or {}).get('items') or []
@@ -6580,7 +6582,7 @@ def _disruption_png(item):
     for k in item.get('lines') or []:                  # leave out odd runs (to the depot, on a holiday)
         if k.startswith('tram:') and k in lines and not (item.get('detour') or {}).get(k):
             lines[k]['shapes'] = plannedway.main_ways(lines[k]['shapes']) or lines[k]['shapes']
-    return disrimage.render(item, lines, regular, tiles=_Tiles(), now=datetime.datetime.now(local_tz))
+    return disrimage.render(item, lines, regular, tiles=_Tiles(), now=datetime.datetime.now(local_tz), sample=sample)
 
 
 def _discord_meta():
@@ -6659,6 +6661,55 @@ def bot_disruptions_ack():
         return jsonify({'error': 'nicht gefunden'}), 404
     seqs = (request.get_json(silent=True) or {}).get('seq') or []
     return jsonify({'ok': _discord.ack([s for s in seqs if isinstance(s, int)])})
+
+
+_test_lock = threading.Lock()
+
+
+@app.route('/api/bot/test', methods=['POST'])
+def bot_test():
+    """Eine erfundene Meldung durchspielen (Befehl /stoerung_test): gleicher Weg wie echte Meldungen,
+    aber nichts wird gespeichert, gepostet oder in der App gezeigt."""
+    if not _bot_ok():
+        return jsonify({'error': 'nicht gefunden'}), 404
+    body = request.get_json(silent=True) or {}
+    title = str(body.get('title') or '').strip()[:200]
+    desc = noticestops.spaced(str(body.get('desc') or '').strip()[:3000])
+    if not title:
+        return jsonify({'error': 'Titel fehlt'}), 400
+    now = datetime.datetime.now(local_tz)
+    raw = {'id': f'test-{int(time.time() * 1000)}', 'title': title, 'desc': desc or title, 'lines': [],
+           'time': now.strftime('%d.%m.%Y, %H:%M Uhr'),
+           'critical': any(w in f'{title} {desc}'.lower() for w in ('sperrung', 'ausfall', 'gesperrt', 'unfall'))}
+    if not _test_lock.acquire(timeout=40):
+        return jsonify({'error': 'Es läuft schon ein Test'}), 429
+    try:
+        it = _build_disruption_map([raw], keep=False)['items'][0]
+        done = bool(it.get('done'))
+        posted = bool(_dfeed.day_item(it)) and not done
+        meta = {k: {'short': e.get('short')} for k, e in _known_lines().items()}
+        msg = _dfeed.message({'kind': 'done' if done else 'new', 'item': it, 'ts': time.time()}, meta, _discord_app_url())
+        png = None
+        if msg['image']:
+            import base64
+            png = base64.b64encode(_disruption_png(it, sample=True)).decode()
+        else:
+            msg['embed'].pop('image', None)
+        short = lambda ks: ', '.join(str((meta.get(k) or {}).get('short') or k.partition(':')[2]) for k in ks) or '–'
+        trams = [k for k in it['lines'] if k.startswith('tram:')]
+        understood = {
+            'Linien': short(it['lines']),
+            'Art': _dfeed.KIND_LABEL.get(it['kind'], 'Störung'),
+            'Ort': ', '.join(dict.fromkeys([*it['closed'], *[p['label'] for p in it['pins'] if p.get('label')]])) or '–',
+            'Weg gefunden': short([k for k in it['lines'] if it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k)]),
+            'Ohne neuen Weg': short([k for k in trams if not (it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k))]),
+        }
+        return jsonify({'content': msg['content'], 'embed': msg['embed'], 'png': png, 'posted': posted, 'understood': understood})
+    except Exception as ex:
+        print(f"[WARN] Störungstest: {type(ex).__name__}: {ex}")
+        return jsonify({'error': f'{type(ex).__name__} beim Verarbeiten'}), 500
+    finally:
+        _test_lock.release()
 
 
 @app.route('/api/bot/aktuell')
