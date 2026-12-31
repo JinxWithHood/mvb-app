@@ -4,6 +4,7 @@
     Nicht bediente Haltestellen: Halberstädter Straße, Leipziger Straße und Am Fuchsberg.
     Zusätzlich bediente Haltestellen: Dodendorfer Straße, …
 """
+import functools
 import re
 
 _HEAD = re.compile(r'^\s*((?:Nacht|Straßenbahn|Bus)?linien?\b[^:.]{0,80}|Schienenersatzverkehr[^:.]{0,40}|SEV\s?\d+)\s*:', re.I)
@@ -122,6 +123,7 @@ def spaced(text):
     return re.sub(r'([:.!?])(?=[A-ZÄÖÜ–][\wäöüß\s])', r'\1 ', text or '')
 
 
+@functools.lru_cache(maxsize=6000)
 def norm(name):
     n = re.sub(r'\([^)]*\)', '', str(name or '')).lower().replace('é', 'e')
     n = re.sub(r'str(?:asse|aße|\.)', 'str', n)
@@ -132,6 +134,19 @@ def norm(name):
     return re.sub(r'\s+', ' ', re.sub(r'\s*/\s*', '/', n)).strip(' .,')
 
 
+def has_word(text, word):
+    """re.search(r'(?<!\\w)word(?!\\w)') without building a pattern for each of the 900 stops."""
+    i = text.find(word) if word else -1
+    ok = lambda c: not (c.isalnum() or c == '_')
+    while i >= 0:
+        j = i + len(word)
+        if (i == 0 or ok(text[i - 1])) and (j == len(text) or ok(text[j])):
+            return True
+        i = text.find(word, i + 1)
+    return False
+
+
+@functools.lru_cache(maxsize=6000)
 def flat(text):
     """How people type it: "Pablo Picasso Str," = "Pablo-Picasso-Str." = "Pablo-Picasso-Straße"."""
     t = re.sub(r'\((?:tram|bus|tram/bus)\)', ' ', str(text or '').lower()).replace('é', 'e').replace('ß', 'ss')
@@ -146,7 +161,7 @@ def mentioned(name, text):
     if len(n) < 6:
         return False
     forms = [n] + ([n[:-4]] if n.endswith(' str') and n.count(' ') > 1 else [])      # "Unfall Pablo Picasso"
-    return any(re.search(rf'(?<!\w){re.escape(f)}(?!\w)', text) for f in forms)
+    return any(has_word(text, f) for f in forms)
 
 
 def _names(text):
@@ -196,7 +211,7 @@ def locate(names, stops):
             cand = {n: p for x in k.split('/') for n, p in parts.get(x, [])}
             hit = next(iter(cand.items())) if len(cand) == 1 else None
         if not hit:
-            like = [(n, p) for n, p in stops.items() if flat(n) == flat(name)]
+            like = [(n, p) for n, p in stops.items() if flat(n) == flat(str(name))]
             hit = like[0] if like else None
         hit = hit or by.get(_RENAMED.get(k)) or by.get(_USUAL.get(k))
         row = [hit[0], hit[1][0], hit[1][1]] if hit else [name, None, None]

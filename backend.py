@@ -3219,7 +3219,8 @@ import routesnap
 routesnap.init(os.path.join(CACHE_DIR, 'routesnap_v1.json'),
                remote_get=lambda: _kv_get('routesnap_v1'), remote_put=lambda packed: _kv_set('routesnap_v1', packed))
 ROUTESNAP_ON = os.environ.get('ROUTESNAP', '1') != '0'
-_snap_net = {'mtime': None, 'data': None, 'kv': False}
+_snap_net = {'mtime': None, 'data': None, 'next': 0.0}
+_snap_net_lock = threading.Lock()
 
 
 def _snap_network():
@@ -3231,11 +3232,14 @@ def _snap_network():
                 with open(NETWORK_CACHE_FILE, 'r', encoding='utf-8') as f:
                     _snap_net['data'] = json.load(f)
                 _snap_net['mtime'] = mt
-        elif not _snap_net['kv']:
-            _snap_net['kv'] = True
-            remote = _kv_get('network')
-            if remote and remote.get('v') == 2:
-                _snap_net['data'] = remote
+        elif _snap_net['data'] is None and time.time() > _snap_net['next']:
+            with _snap_net_lock:                       # others wait for it: without the tracks no diversion can be drawn
+                if _snap_net['data'] is None and time.time() > _snap_net['next']:
+                    remote = _kv_get('network')
+                    if remote and remote.get('v') == 2:
+                        _snap_net['data'] = remote
+                    else:                              # try again soon, not never
+                        _snap_net['next'] = time.time() + 30
     except Exception as ex:
         print(f"[WARN] snap network: {ex}")
     return _snap_net['data']
@@ -5900,6 +5904,7 @@ def api_stats():
 # regular one) and the stretch that isn't served. "erledigt" -> back to normal.
 # ---------------------------------------------------------------------------
 _disr_map_cache = {'ts': 0, 'data': None}
+_disr_map_lock = threading.Lock()
 
 
 _LINE_MENTION = re.compile(r'(?:Nacht)?(?:Linie[n]?|Tram|Straßenbahn(?:linie[n]?)?|Bus(?:linie[n]?|se?s?)?|SEV)[^.;:]*', re.I)
@@ -6163,9 +6168,9 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     named = []
     for nm, (lat, lon) in stops.items():
         nm = re.sub(r'\s*\((tram|bus|tram/bus)\)$', '', nm, flags=re.I)
-        hit = nm.lower() in low if len(nm) >= 5 else len(nm) >= 3 and nm.isupper() and re.search(rf'(?<!\w){re.escape(nm)}(?!\w)', text)   # "AOK"
+        hit = nm.lower() in low if len(nm) >= 5 else len(nm) >= 3 and nm.isupper() and noticestops.has_word(text, nm)   # "AOK"
         if not hit and '/' in nm:                      # "S-Bahnhof Buckau" of "S-Bahnhof Buckau/Puppentheater"
-            hit = any(len(x) >= 10 and re.search(rf'(?<!\w){re.escape(x)}(?!\w)', low) and sum(x in o.lower().split('/') for o in stops) == 1
+            hit = any(len(x) >= 10 and noticestops.has_word(low, x) and sum(x in o.lower().split('/') for o in stops) == 1
                       for x in nm.lower().split('/'))
         hit = hit or noticestops.mentioned(nm, loose)
         if hit and all(n['name'] != nm for n in named):
@@ -6679,7 +6684,7 @@ def _build_disruption_map(items, keep=True):
     now = time.time()
     data = {'items': out, 'ts': int(now * 1000)}
     if keep:
-        _disr_map_cache.update(ts=now, data=data)
+        _disr_map_cache.update(ts=now if net.get('tracks') else now - 75, data=data)      # no tracks yet: look again soon
     return data
 
 
@@ -6688,6 +6693,17 @@ def api_disruptions_map():
     now = time.time()
     if _disr_map_cache['data'] and now - _disr_map_cache['ts'] < 90:
         return jsonify(_disr_map_cache['data'])
+    if not _disr_map_lock.acquire(blocking=_disr_map_cache['data'] is None):
+        return jsonify(_disr_map_cache['data'])        # somebody is at it already: the last one will do
+    try:
+        if _disr_map_cache['data'] and time.time() - _disr_map_cache['ts'] < 15:
+            return jsonify(_disr_map_cache['data'])
+        return _fresh_disruptions_map(now)
+    finally:
+        _disr_map_lock.release()
+
+
+def _fresh_disruptions_map(now):
     items = _stats_worker['disr'] if now - _stats_worker['disr_ts'] < 150 else None
     if items is None:
         items = _current_disruptions()
