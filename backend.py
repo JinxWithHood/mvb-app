@@ -11,6 +11,7 @@ The server also serves static files (frontend) from the same directory.
 
 import os
 import random
+import io
 import re
 import threading
 import json
@@ -7074,6 +7075,54 @@ def bot_test():
         return jsonify({'error': f'{type(ex).__name__} beim Verarbeiten'}), 500
     finally:
         _test_lock.release()
+
+
+_webhook_test = {'ts': 0.0}
+
+
+def _webhook_test_picture():
+    from PIL import Image, ImageDraw, ImageFont
+    im = Image.new('RGB', (960, 240), (34, 40, 60))
+    d = ImageDraw.Draw(im)
+    d.rectangle((0, 0, 14, 240), fill=(245, 158, 11))
+    d.text((50, 62), 'TEST', font=ImageFont.load_default(56), fill=(255, 255, 255))
+    d.text((50, 142), 'Der Ersatzweg funktioniert, auch mit Bild.', font=ImageFont.load_default(32), fill=(203, 213, 225))
+    buf = io.BytesIO()
+    im.save(buf, 'PNG')
+    return buf.getvalue()
+
+
+@app.route('/api/bot/webhook-test', methods=['POST'])
+def bot_webhook_test():
+    """Probemeldung über den Ersatzweg (Befehl /webhook_test). Die Adresse selbst wird nie ausgegeben."""
+    if not _bot_ok():
+        return jsonify({'error': 'nicht gefunden'}), 404
+    url = (os.environ.get('DISCORD_WEBHOOK_URL') or '').strip()
+    if not url:
+        return jsonify({'ok': False, 'reason': 'missing'})
+    if not re.match(r'https://(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/\d+/', url):
+        return jsonify({'ok': False, 'reason': 'format'})
+    if time.time() - _webhook_test['ts'] < 20:
+        return jsonify({'ok': False, 'reason': 'wait'}), 429
+    _webhook_test['ts'] = time.time()
+    got = {}
+
+    def post(u, **kw):                                  # wait=true: Discord answers with the message, so we learn the channel
+        r = requests.post(u, params={'wait': 'true'}, **kw)
+        got['status'] = r.status_code
+        try:
+            got['channel'] = str((r.json() or {}).get('channel_id') or '')
+        except ValueError:
+            pass
+        return r
+    msg = {'content': '', 'embed': {'title': '🧪 TEST · Ersatzweg', 'color': 0xF59E0B, 'image': {'url': 'attachment://stoerung.png'},
+                                    'description': 'Das ist nur eine Probe, **keine echte Störung**. Hier kommen die Meldungen an, wenn der Bot mal ausfällt.'}}
+    try:
+        ok = _dfeed.send_webhook(url, msg, _webhook_test_picture(), post=post)
+    except Exception as ex:                             # the text of the error may hold the address
+        print(f"[WARN] Webhook-Test: {type(ex).__name__}")
+        return jsonify({'ok': False, 'reason': 'network'})
+    return jsonify({'ok': bool(ok), 'reason': None if ok else 'refused', 'status': got.get('status'), 'channel': got.get('channel') or None})
 
 
 @app.route('/api/bot/aktuell')

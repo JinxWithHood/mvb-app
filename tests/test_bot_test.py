@@ -27,6 +27,27 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.post({'title': ' '}).status_code, 400)
         self.assertFalse(self.post({'title': 'Linie N7: Umleitung'}).get_json()['posted'])
 
+    def hook(self, url, answer=None, key='k'):
+        b._webhook_test['ts'] = 0
+        with mock.patch.dict(b.os.environ, {'MVB_BOT_KEY': 'k', 'DISCORD_WEBHOOK_URL': url}), mock.patch.object(b.requests, 'post', side_effect=answer) as post:
+            r = b.app.test_client().post('/api/bot/webhook-test', headers={'X-Bot-Key': key})
+        return r, post
+
+    def test_webhook_test(self):
+        url = 'https://discord.com/api/webhooks/123/geheim'
+        good = mock.Mock(status_code=200, text='', json=lambda: {'channel_id': '77'})
+        r, post = self.hook(url, [good])
+        self.assertEqual(r.get_json(), {'ok': True, 'reason': None, 'status': 200, 'channel': '77'})
+        self.assertEqual(post.call_args.kwargs['files']['files[0]'][1][:4], b'\x89PNG')
+        self.assertEqual(self.hook(url, [good], key='falsch')[0].status_code, 404)
+        self.assertEqual(self.hook('')[0].get_json()['reason'], 'missing')
+        self.assertEqual(self.hook('https://example.org/x')[0].get_json()['reason'], 'format')
+        gone = mock.Mock(status_code=404, text='', json=lambda: {'message': 'Unknown Webhook'})
+        self.assertEqual(self.hook(url, [gone])[0].get_json()['status'], 404)
+        r, _ = self.hook(url, OSError(url))
+        self.assertEqual(r.get_json()['reason'], 'network')
+        self.assertNotIn('geheim', r.get_data(as_text=True))
+
 
 if __name__ == '__main__':
     unittest.main()
