@@ -6263,10 +6263,28 @@ def _normal_lines(item_id, net=None):
     return out, {k for k, v in learned.items() if v.get('pts')}
 
 
-def _build_disruption_map(items):
+def _known_lines():
+    """All lines with their ways. Trams not seen since the start of the server (or not running at
+    this hour) come from the last days that are remembered."""
+    from news_api import MVB_OFFICIAL_LINE_COLORS
     _load_line_shapes()
     with _line_shapes_lock:
-        lines = {k: v for k, v in _line_shapes['lines'].items()}
+        lines = dict(_line_shapes['lines'])
+    days = _nways_state().get('days') or {}
+    for d in sorted(days, reverse=True):
+        for k, w in days[d].items():
+            have = lines.get(k) or {}
+            if any(s.get('pts') for s in (have.get('shapes') or {}).values()) or not w.get('pts'):
+                continue
+            n = k.split(':', 1)[1]
+            lines[k] = {'key': k, 'short': n, 'line': n, 'type': k.split(':', 1)[0], 'color': MVB_OFFICIAL_LINE_COLORS.get(n, '#64748b'),
+                        **have, 'stops': {**{x[0]: x[1:3] for x in w.get('st') or []}, **(have.get('stops') or {})},
+                        'shapes': {str(i): {'ts': 0, 'pts': p} for i, p in enumerate(w['pts'])}}
+    return lines
+
+
+def _build_disruption_map(items):
+    lines = _known_lines()
     net = _snap_network() or {}
     today = datetime.datetime.now(local_tz).date()
     stops = {}
@@ -6422,12 +6440,10 @@ def _disruption_png(item):
     fresh = next((i for i in (_disr_map_cache.get('data') or {}).get('items') or []
                   if i.get('id') == item.get('id') and not i.get('done')), None)
     item = fresh or item
-    _load_line_shapes()
-    with _line_shapes_lock:
-        lines = {k: {'short': e.get('short'), 'type': e.get('type'), 'color': e.get('color'),
-                     'shapes': [s['pts'] for s in _fresh_shapes(e)],
-                     'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
-                 for k, e in _line_shapes['lines'].items()}
+    lines = {k: {'short': e.get('short'), 'type': e.get('type'), 'color': e.get('color'),
+                 'shapes': [s['pts'] for s in _fresh_shapes(e)],
+                 'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
+             for k, e in _known_lines().items()}
     # the OSM route counts as "normal" only while the live way really differs because of this message
     net = {'tram:' + ref: segs for ref, segs in _normal_lines(item.get('id'))[0].items()}
     regular = {k: net[k] for k in (item.get('detour') or {}) if net.get(k)}

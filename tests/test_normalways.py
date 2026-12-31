@@ -42,6 +42,18 @@ class WaysTest(unittest.TestCase):
         self.assertEqual(nw.end_date({'desc': 'Die Änderung gilt bis voraussichtlich 12. März 2027.'}, t), D(2027, 3, 12))
         self.assertIsNone(nw.start_date({'desc': 'Umleitung wegen Bauarbeiten. Ab 5. Januar fährt die Linie wieder normal.'}, t))
 
+    def test_line_not_seen_since_restart(self):
+        import backend as b
+        old = b._line_shapes['lines'], b._line_shapes['loaded'], b._nways['state']
+        self.addCleanup(lambda: (b._line_shapes.update(lines=old[0], loaded=old[1]), b._nways.update(state=old[2])))
+        b._line_shapes.update(loaded=True, lines={'tram:9': {'short': '9', 'stops': {}, 'shapes': {'A': {'ts': 5, 'pts': [[1, 1], [2, 2]]}}}})
+        b._nways['state'] = {'days': {'2026-12-30': {k: {'pts': [[[7, 7], [8, 8]]], 'st': [['Südring', 7, 7]]} for k in ('tram:3', 'tram:9')}}}
+        got = b._known_lines()
+        self.assertEqual(got['tram:3']['shapes']['0']['pts'], [[7, 7], [8, 8]])
+        self.assertEqual((got['tram:3']['short'], got['tram:3']['stops']), ('3', {'Südring': [7, 7]}))
+        self.assertEqual(got['tram:9']['shapes']['A']['pts'], [[1, 1], [2, 2]])
+        self.assertNotIn('tram:3', b._line_shapes['lines'])
+
     def test_base_is_from_before_the_start(self):
         st = {}
         way = lambda x: {'tram:9': [{'pts': [[x, 1], [x, 2]], 'st': [['A', x, 1, 0]]}]}
