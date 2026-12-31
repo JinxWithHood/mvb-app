@@ -135,6 +135,13 @@ class NoticeStops(unittest.TestCase):
                   'Die Haltestellen Arndtstr. und Westring können in Fahrtrichtung Olvenstedter Platz nicht bedient werden.'):
             self.assertEqual(ns.parse({'title': 'Linie 1: Unfall', 'desc': t}, b._line_nums)['1']['skipped'], ['Arndtstr', 'Westring'], t)
 
+    def test_line_72_verb_first(self):
+        import backend as b
+        d = ('Daher können die Haltestellen Schule Nordwest, Juliusstraße, Lorenzweg, Ostrowskistraße und Boquet-Graseweg in Fahrtrichtung Olvenstedter Platz '
+             'nicht bedient werden.\nWir leiten um: Die Busse fahren stattdessen über den Boquet-Graseweg. Die Gegenrichtung ist nicht betroffen.')
+        got = ns.parse({'title': 'Linien 72 und N9: Umleitung wegen Bauarbeiten', 'desc': d}, b._line_nums)
+        self.assertEqual(got['72']['skipped'], ['Schule Nordwest', 'Juliusstraße', 'Lorenzweg', 'Ostrowskistraße', 'Boquet-Graseweg'])
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}
