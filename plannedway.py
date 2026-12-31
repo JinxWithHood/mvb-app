@@ -3,6 +3,8 @@
 Von Halt zu Halt entlang der echten Gleise (OpenStreetMap), an beiden Enden bis zum normalen Linienweg.
 Lässt sich ein Stück nicht sicher finden, gibt es für diese Linie keinen Weg – geraten wird nicht.
 """
+import copy
+
 import routesnap as rs
 
 
@@ -263,3 +265,22 @@ def plan(graph, normal, stops, closed, site=()):
         ends = [(h, t)]
     head, tail = min(ends, key=lambda e: _len(e[0]) + _len(e[1]))
     return _off_runs(head[::-1] + mid + tail[1:], segs)
+
+
+def _remember(f):
+    """The same message is asked for again and again; the server is small."""
+    seen = {}
+
+    def g(graph, *args):
+        if not graph:
+            return f(graph, *args)
+        key = (repr(graph) if isinstance(graph, list) else id(graph), repr(args))
+        if key not in seen:
+            if len(seen) > 60:
+                seen.clear()
+            seen[key] = f(graph, *args)
+        return copy.deepcopy(seen[key])
+    return g
+
+
+plan, new_end, along, bypassed = (_remember(f) for f in (plan, new_end, along, bypassed))

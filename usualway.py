@@ -35,23 +35,43 @@ def depot_end(key, pts):
     return None
 
 
+_memo = {}
+
+
 def usual(key, shapes):
-    """shapes: [[…], …] -> the same without depot runs (joined from two of them when there is nothing else)."""
-    good = [s for s in shapes if depot_end(key, s) is None]
-    odd = [s for s in shapes if depot_end(key, s) is not None]
-    if not odd or any(_len(s) > 1500 for s in good):
-        return good if odd else shapes
-    out = [_dense(s if depot_end(key, s) == 0 else s[::-1]) for s in odd]          # all start at the depot
+    """shapes: [[…], …] -> the same without depot runs (joined from two of them when there is nothing else).
+    Remembered: it is asked for with every request, and the server is small."""
+    if not str(key).startswith('tram:') or 'N' in str(key):
+        return shapes
+    sig = tuple((len(s), *map(tuple, (s[0], s[len(s) // 2], s[-1]))) if s else () for s in shapes)
+    hit = _memo.get(key)
+    if not hit or hit[0] != sig:
+        hit = _memo[key] = (sig, _usual(key, shapes))
+    # the caller's own lists where a way is unchanged
+    return [shapes[w] if isinstance(w, int) else w for w in hit[1]]
+
+
+def _usual(key, shapes):
+    """-> number of a way that stays as it is, or a new way"""
+    ends = [depot_end(key, s) for s in shapes]
+    good = [i for i, e in enumerate(ends) if e is None]
+    odd = [i for i, e in enumerate(ends) if e is not None]
+    if not odd or any(_len(shapes[i]) > 1500 for i in good):
+        return good
+    out = [_dense(shapes[i] if ends[i] == 0 else shapes[i][::-1]) for i in odd]    # all start at the depot
+    cell = lambda p: (int(p[0] / .0004), int(p[1] / .00065))                       # about 44 m
     for i, a in enumerate(out):
         for b in out[i + 1:]:
-            segs = list(zip(b, b[1:]))
-            j = next((n for n, p in enumerate(a) if min(rs._seg_dist(p, x, y) for x, y in segs) > 40), None)
+            near = {(x + dx, y + dy) for x, y in map(cell, b) for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+            j = next((n for n, p in enumerate(a) if cell(p) not in near), None)
             if not j or _len(a[j:]) < 800:
                 continue
-            fork = a[j - 1]
-            k = min(range(len(b)), key=lambda n: rs.dist(b[n], fork))
+            # back to where they really part
+            while j > 1 and min(rs.dist(a[j - 1], q) for q in b) > 30:
+                j -= 1
+            k = min(range(len(b)), key=lambda n: rs.dist(b[n], a[j - 1]))
             if _len(b[k:]) < 800:
                 continue
             way = a[j - 1:][::-1] + b[k:]
             return [[[round(p[0], 5), round(p[1], 5)] for p in way]] + good
-    return shapes
+    return list(range(len(shapes)))
