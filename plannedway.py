@@ -18,6 +18,26 @@ def _dense(pl, step=15):
     return out + [list(pl[-1])] if pl else []
 
 
+def bypassed(normal, runs, stops):
+    """Stops of the normal way between leaving and coming back: {name: [lat, lon]} -> [[name, lat, lon], …]"""
+    out = {}
+    for run in runs:
+        way = list(zip(run, run[1:]))
+        for r in normal:
+            d = _dense(r)
+            if len(d) < 3:
+                continue
+            i, j = (min(range(len(d)), key=lambda n: rs.dist(d[n], e)) for e in (run[0], run[-1]))
+            if rs.dist(d[i], run[0]) > 60 or rs.dist(d[j], run[-1]) > 60 or i == j:
+                continue
+            part = d[min(i, j):max(i, j) + 1]
+            seg = list(zip(part, part[1:]))
+            for n, p in stops.items():
+                if min(rs._seg_dist(p, a, b) for a, b in seg) < 40 and min(rs._seg_dist(p, a, b) for a, b in way) > 70:
+                    out[n] = [n, p[0], p[1]]
+    return sorted(out.values(), key=lambda x: x[1])
+
+
 def plan(graph, normal, stops, closed):
     """graph: track graph, normal: [[…]] normal way, stops: [[lat, lon], …] extra stops in order,
     closed: [[…]] closed street. -> runs that leave the normal way."""

@@ -20,6 +20,11 @@ class Planned(unittest.TestCase):
         self.assertLess(rs.dist(runs[0][-1], [52.12, 11.615]), 40)
         self.assertTrue(all(p[0] < 52.1201 for p in runs[0]))
 
+    def test_left_out_stops(self):
+        runs = plannedway.plan(self.g, [N], [[52.117, 11.606], [52.117, 11.614]], [])
+        got = plannedway.bypassed([N], runs, {'Mitte': [52.12, 11.610], 'Davor': [52.12, 11.601], 'Unten': [52.117, 11.610]})
+        self.assertEqual([x[0] for x in got], ['Mitte'])
+
     def test_unknown_place_gives_nothing(self):
         self.assertEqual(plannedway.plan(self.g, [N], [[52.2, 11.7]], []), [])
         self.assertEqual(plannedway.plan(None, [N], [[52.117, 11.606]], []), [])

@@ -325,7 +325,9 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     regular = regular or {}
     keys = [k for k in (item.get('lines') or []) if k in lines or k in regular]
     closed = [run for runs in (item.get('closed') or {}).values() for run in runs if len(run) >= 1]
-    detour = {k: [r for r in runs if len(r) >= 2] for k, runs in ((item.get('planned') if item.get('starts') else None) or item.get('detour') or {}).items()}
+    detour = {k: [r for r in runs if len(r) >= 2] for k, runs in {**(item.get('planned') or {}), **(item.get('detour') or {})}.items()}
+    told = {k for k in item.get('planned') or {} if not (item.get('detour') or {}).get(k)}   # way from the text, not seen live yet
+    oneway = str(item.get('oneway') or '') if told and not (item.get('detour') or {}) else ''
     named = item.get('stops') or []
     pins = item.get('pins') or []
 
@@ -400,7 +402,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     # only stretches that belong to this diversion / closure)
     off = {}
     for k, l, c, w, runs in aff:
-        if k not in regular or not detour.get(k):
+        if k not in regular or not detour.get(k) or k in told:
             continue
         live = _Grid(max(25 / mpp, 5 * SS))
         for sh in l.get('shapes') or []:
@@ -423,8 +425,11 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 cur = []
 
     # announced: show it as it will be - the stretch between leaving and coming back is not used then
-    if item.get('starts') and item.get('planned'):
+    # (one direction only: the other one still runs there, so it stays in the line's colour)
+    if told and not oneway:
         for k, l, c, w, runs in aff:
+            if k not in told:
+                continue
             gone = _Grid(6 * SS)
             for run in detour.get(k) or []:
                 a_, b_ = px(run[0]), px(run[-1])
@@ -534,6 +539,22 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         ks = [o for o in lcol if o in ks]
         d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=lcol[ks[i % len(ks)]] + (255,))
 
+    if oneway:
+        done_ = _Grid(26 * SS)
+        for k in lcol:
+            for run in detour.get(k) or []:
+                for r in proj(run):
+                    ds = _dots(r, 6 * SS)
+                    for n in range(14, len(ds) - 6, 20):
+                        x, y = ds[n]
+                        if done_.at((x, y)):
+                            continue
+                        done_.add([(x, y)], 1)
+                        a_ = math.atan2(ds[n + 2][1] - ds[n - 2][1], ds[n + 2][0] - ds[n - 2][0])
+                        tip = lambda f, t: (x + math.cos(a_ + t) * f * SS, y + math.sin(a_ + t) * f * SS)
+                        d.polygon([tip(15, 0), tip(12, 2.45), tip(5, math.pi), tip(12, -2.45)], fill=(255, 255, 255, 255))
+                        d.polygon([tip(11.5, 0), tip(9, 2.45), tip(3.5, math.pi), tip(9, -2.45)], fill=INK + (255,))
+
     # the closed part: a red band with a dotted core
     cl_runs = _one_track([r for run in closed for r in proj(run)], [r for *_, rs_ in aff for r in rs_], max(26 / mpp, 9 * SS))
     for r in cl_runs:
@@ -601,7 +622,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         taken.append((x - rr, y - rr, x + rr, y + rr))
     for x, y, n in skipped:
         rr = 6 * SS
-        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(AMBER if n in partly else RED) + (255,), width=int(3 * SS))
+        d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=(AMBER if n in partly or oneway else RED) + (255,), width=int(3 * SS))
         taken.append((x - rr, y - rr, x + rr, y + rr))
 
     def free(b):
@@ -633,7 +654,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             continue
         rr = 7 * SS
         d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), width=int(3 * SS),
-                  outline=(GREEN if _clean_stop(s.get('name')) in sv else AMBER if _clean_stop(s.get('name')) in partly else RED if _clean_stop(s.get('name')) in sk else INK) + (255,))
+                  outline=(GREEN if _clean_stop(s.get('name')) in sv else AMBER if _clean_stop(s.get('name')) in partly or (oneway and _clean_stop(s.get('name')) in sk) else RED if _clean_stop(s.get('name')) in sk else INK) + (255,))
         taken.append((x - rr, y - rr, x + rr, y + rr))
     for s in named:
         x, y = px((s['lat'], s['lon']))
@@ -798,13 +819,15 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     if now_dots:
         st_ = str(item.get('starts') or '')
         nc = [lcol[k] for k in lcol if any(k in q[2] for q in now_dots)]
-        leg.append(('detour', nc, (f'Weg ab {st_[8:10]}.{st_[5:7]}. laut Meldung' if st_ else 'So fährt die Linie jetzt' if len(nc) == 1 else 'So fahren die Linien jetzt')))
+        leg.append(('detour', nc, (f'Weg ab {st_[8:10]}.{st_[5:7]}. laut Meldung' if st_ else 'Umleitung laut Meldung' + (f' ({oneway})' if oneway else '') if told else 'So fährt die Linie jetzt' if len(nc) == 1 else 'So fahren die Linien jetzt')))
     show = lambda p: 0 < p[0] < W * SS and 104 * SS < p[1] < (H - 34) * SS and not (p[0] < 280 * SS and p[1] > (H - 220) * SS)
     if any(show(p) for p in sv.values()):
         leg.append(('served', GREEN, 'Halt auf der Umleitung' if now_dots else 'Zusätzlicher Halt'))
-    if any(show(sk[n]) for n in partly if n in sk):
+    if oneway and any(show(p) for p in sk.values()):
+        leg.append(('skip', AMBER, f'Halt entfällt {oneway}' if oneway.startswith('stadt') else 'Halt entfällt in eine Richtung'))
+    elif any(show(sk[n]) for n in partly if n in sk):
         leg.append(('skip', AMBER, 'Halt nur für manche Linien'))
-    if any(n not in partly and show(p) for n, p in sk.items()):
+    if not oneway and any(n not in partly and show(p) for n, p in sk.items()):
         leg.append(('skip', RED, 'Halt entfällt'))
     elif sk:
         pass

@@ -82,3 +82,40 @@ def locate(names, stops):
         if all(o[0] != row[0] for o in out):
             out.append(row)
     return out
+
+
+_VIA = re.compile(r'\b[üÜ]ber\s+(?:die\s+|den\s+|das\s+)?(?:Haltestellen?\s+|Straßen?\s+)?([A-ZÄÖÜ].+?)'
+                  r'(?=\s+(?:umgeleitet|umgelenkt|gefahren|geführt|geleitet|um\b|zur?\b|zum\b|nach\b|bis\b|in\s+Richtung|weiter|sowie\s+zwischen|'
+                  r'und\s+(?:danach|dann|weiter|fahren|fährt|verkehr))|\.\s+[A-ZÄÖÜ–]|[.;]?\s*$)')
+
+
+def via(item, line_nums):
+    """{'9': ['Listemannstr.', 'Agnetenstr.']} from "Linien 1, 9 und 10 werden über … umgeleitet"."""
+    out, cur = {}, line_nums(item.get('title'))
+    for row in re.split(r'\n+', spaced(item.get('desc'))):
+        h = _HEAD.match(row)
+        if h:
+            cur = line_nums(h.group(1)) or cur
+        for sent in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row):
+            m = _VIA.search(sent)
+            if not m:
+                continue
+            names = [re.sub(r'^(?:die|den|das|der)\s+', '', n) for n in _names(m.group(1) + ' ')]
+            for n in line_nums(sent[:m.start()]) or cur:
+                if names and n not in out:
+                    out[n] = names
+    return out
+
+
+def one_way(item):
+    """'stadtauswärts' / 'stadteinwärts' / 'Richtung …' when only that direction is affected, else ''."""
+    t = f"{item.get('title') or ''}. {spaced(item.get('desc'))}"
+    if re.search(r'beide[nr]?\s+(?:Fahrt)?richtungen', t, re.I):
+        return ''
+    found = {m.group(0).lower() for m in re.finditer(r'\bstadt(?:aus|ein)wärts\b', t, re.I)}
+    if len(found) == 1:
+        return found.pop()
+    if re.search(r'gegenrichtung\s+(?:ist\s+|sind\s+|bleibt\s+)?(?:davon\s+)?nicht\s+betroffen|gegenrichtung\s+(?:verkehrt|fährt)[^.]*(?:normal|planmäßig|regulär)', t, re.I) and not found:
+        m = re.search(r'(?:Fahrt)?richtung\s+([A-ZÄÖÜ][\wäöüß./ -]{2,30}?)(?=[,.;:]|\s+(?:ist|sind|wird|werden|kommt|gesperrt|nicht)\b|$)', t)
+        return f'Richtung {m.group(1).strip()}' if m else 'nur eine Richtung'
+    return ''

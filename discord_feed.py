@@ -107,7 +107,7 @@ def _changed(old, new):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'planned', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'derived', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -273,6 +273,8 @@ def _line_text(keys, meta):
 
 def _stop_text(by_line, meta):
     rows = []
+    if by_line and len({tuple(str(s[0]) for s in v) for v in by_line.values()}) == 1:
+        by_line = dict([next(iter(by_line.items()))])     # the same for all lines: say it once
     for k, stops in (by_line or {}).items():
         names = ' · '.join(re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', str(s[0]), flags=re.I) for s in stops)
         short = (meta.get(k) or {}).get('short') or k.partition(':')[2]
@@ -330,8 +332,11 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
     if it.get('served'):
         fields.append({'name': '🟢 Zusätzliche Halte', 'value': _stop_text(it['served'], meta), 'inline': False})
+    if it.get('oneway'):
+        fields.append({'name': 'Betroffen', 'value': f"nur {it['oneway']}" if not it['oneway'].startswith('nur') else it['oneway'], 'inline': True})
     if it.get('skipped'):
-        fields.append({'name': '🔴 Halte entfallen', 'value': _stop_text(it['skipped'], meta), 'inline': False})
+        lost = 'Halte entfallen voraussichtlich' if it.get('derived') else 'Halte entfallen'
+        fields.append({'name': f"🔴 {lost}" + (f" ({it['oneway']})" if it.get('oneway') else ''), 'value': _stop_text(it['skipped'], meta), 'inline': False})
     emb = {'title': _clip(head + title, 256), 'description': _clip(it.get('desc') or '', 1800) or None,
            'color': BLUE if kind == 'update' else (RED if crit else AMBER), 'fields': fields,
            'image': {'url': f'attachment://{image_name}'}, 'footer': footer, 'timestamp': ts}

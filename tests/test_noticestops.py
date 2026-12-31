@@ -27,6 +27,30 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual(ns.locate(['Haeckelstraße / Museum', 'Hasselbachplatz', 'Halberstädter Straße/Leipziger Straße', 'Leipziger Straße', 'Neu'], stops),
                          [['Haeckelstr./Museum', 1, 2], ['Hasselbachplatz (Tram/Bus)', 3, 4], ['Leipziger Str./Halberstädter Str.', 5, 6], ['Neu', None, None]])
 
+    def test_way_round_from_the_text(self):
+        import backend as b
+        for text in ('Die Bahnen werden über die Listemannstr. und Agnetenstr. umgeleitet und fahren danach weiter planmäßig.',
+                     'Linien 1, 9 und 10 werden über die Listemannstr. und Agnetenstr. umgeleitet und danach weiter planmäßig.',
+                     'Die Umleitung erfolgt über Listemannstr. und Agnetenstr. Bitte plant mehr Zeit ein.',
+                     'Umleitung über Listemannstr. und Agnetenstr.'):
+            got = ns.via({'title': 'Linien 1, 9 und 10: Unfall', 'desc': text}, b._line_nums)
+            self.assertEqual({k: [ns.norm(x) for x in v] for k, v in got.items()}, {n: ['listemannstr', 'agnetenstr'] for n in ('1', '9', '10')}, text)
+        self.assertEqual(ns.via({'title': 'Linie 2: Unfall', 'desc': 'Die Bahnen verkehren nur bis Buckau.'}, b._line_nums), {})
+
+    def test_one_direction(self):
+        self.assertEqual(ns.one_way({'desc': 'Unfall an der AOK stadtauswärts. Die Gegenrichtung ist nicht betroffen.'}), 'stadtauswärts')
+        self.assertEqual(ns.one_way({'desc': 'Gesperrt in Fahrtrichtung Neustadt. Die Gegenrichtung ist nicht betroffen.'}), 'Richtung Neustadt')
+        self.assertEqual(ns.one_way({'desc': 'Unfall. Beide Richtungen sind betroffen, auch stadtauswärts.'}), '')
+        self.assertEqual(ns.one_way(MSG), '')
+
+    def test_short_stop_name(self):
+        import backend as b
+        stops = {'AOK': (52.14371, 11.63992), 'Listemannstr.': (52.1377, 11.6442)}
+        m = {'title': 'Linie 9: Unfall', 'desc': 'Unfall an der Haltestelle AOK. Umleitung über Listemannstr.'}
+        pins = b._disruption_geometry(m, {}, {}, stops, geocode=lambda s: [])[4]
+        self.assertEqual(pins[0]['label'], 'AOK')
+        self.assertEqual(b._disruption_geometry(dict(m, desc='Aokiweg gesperrt'), {}, {}, stops, geocode=lambda s: [])[4], [])
+
     def test_renamed_stop(self):
         stops = {'Landgericht': (52.11732, 11.61969), 'Langenweddingen, Halberstädter Str.': (52.03, 11.52)}
         self.assertEqual(ns.locate(['Halberstädter Straße', 'Leipziger Straße'], stops), [['Landgericht', 52.11732, 11.61969]])

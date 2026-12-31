@@ -6152,7 +6152,8 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     named = []
     for nm, (lat, lon) in stops.items():
         nm = re.sub(r'\s*\((tram|bus|tram/bus)\)$', '', nm, flags=re.I)
-        if len(nm) >= 5 and nm.lower() in low and all(n['name'] != nm for n in named):
+        hit = nm.lower() in low if len(nm) >= 5 else len(nm) >= 3 and nm.isupper() and re.search(rf'(?<!\w){re.escape(nm)}(?!\w)', text)   # "AOK"
+        if hit and all(n['name'] != nm for n in named):
             named.append({'name': nm, 'lat': lat, 'lon': lon})
     stop_pts = [[n['lat'], n['lon']] for n in named]
 
@@ -6220,7 +6221,13 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
             if runs:
                 detour[k] = runs
     if not pins and named:                           # no street: one pin at the first stop the message names
-        pins = [{'lat': named[0]['lat'], 'lon': named[0]['lon'], 'label': named[0]['name']}]
+        around = {noticestops.norm(x) for v in noticestops.via(item, _line_nums).values() for x in v}
+        # where it happened, not a stop on the way round; the title counts more than the text
+        title = (item.get('title') or '').lower()
+        site = sorted((n for n in named if noticestops.norm(n['name']) not in around) or named,
+                      key=lambda n: (n['name'].lower() not in title, low.find(n['name'].lower())))
+        site = site or named
+        pins = [{'lat': site[0]['lat'], 'lon': site[0]['lon'], 'label': site[0]['name']}]
     return keys, detour, closed, named[:12], pins[:1]
 
 
@@ -6283,6 +6290,22 @@ def _known_lines():
     return lines
 
 
+def _via_points(names, stops, net, pins):
+    """Points of the way round for names from the text: a stop of that name, or else the place where the
+    trams run through that street. [] as soon as one of them can't be found."""
+    out, graph = [], routesnap.tram_graph(net)
+    for name, lat, lon in noticestops.locate(names, stops):
+        if lat is None:
+            geo = [p for g in _street_geometry(name) or [] for p in g]
+            near = [p for p in geo if graph and graph.project(p, 25) and (not pins or routesnap.dist(p, [pins[0]['lat'], pins[0]['lon']]) < 2500)]
+            if not near:
+                return []
+            mid = [sum(p[i] for p in near) / len(near) for i in (0, 1)]
+            lat, lon = min(near, key=lambda p: routesnap.dist(p, mid))
+        out.append([lat, lon])
+    return out
+
+
 def _build_disruption_map(items):
     lines = _known_lines()
     net = _snap_network() or {}
@@ -6332,18 +6355,40 @@ def _build_disruption_map(items):
                         into[k] = noticestops.locate(both[what], stops)
         except Exception as ex:
             print(f"[WARN] Halte aus der Meldung: {ex}")
-        planned = {}
-        for k in served if ahead else []:              # announced: the way over the stops the message names
-            if k.startswith('tram:') and closed and sum(x[1] is None for x in served[k]) <= 1:
+        planned, oneway, derived = {}, '', []
+        if not done and (closed or pins):              # the way round as the message tells it, until the live timetable shows one
+            shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
+            try:
+                oneway = noticestops.one_way(it)
+                vias = noticestops.via(it, _line_nums)
+            except Exception as ex:
+                print(f"[WARN] Weg aus der Meldung: {ex}")
+                vias = {}
+            for k in keys:
+                if not k.startswith('tram:') or detour.get(k):
+                    continue
                 try:
-                    now_ = _fresh_shapes(lines.get(k) or {})
-                    way = plannedway.plan(routesnap.tram_graph(net), [s['pts'] for s in now_], [x[1:3] for x in served[k] if x[1] is not None and x[0] not in sometimes.get(k, ())],
-                                          [r for rs_ in closed.values() for r in rs_ if len(r) > 1])
-                    if way:
-                        planned[k] = way
+                    listed = served.get(k) or []
+                    way = [s['pts'] for s in _fresh_shapes(lines.get(k) or {})]
+                    if not ahead and learned and net_lines.get(k.split(':', 1)[1]):
+                        way = net_lines[k.split(':', 1)[1]] if k in learned else way
+                    if listed and sum(x[1] is None for x in listed) <= 1:
+                        over = [x[1:3] for x in listed if x[1] is not None and x[0] not in sometimes.get(k, ())]
+                    else:
+                        over = _via_points(vias.get(k.split(':', 1)[1]) or [], stops, net, pins)
+                    runs = plannedway.plan(routesnap.tram_graph(net), way, over, shut) if over else []
+                    if not runs:
+                        continue
+                    planned[k] = runs
+                    if not skipped.get(k):
+                        known = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for n, p in (lines.get(k, {}).get('stops') or {}).items()}
+                        gone = plannedway.bypassed(way, runs, known)
+                        if gone:
+                            skipped[k] = gone
+                            derived.append(k)
                 except Exception as ex:
                     print(f"[WARN] Geplanter Weg {k}: {ex}")
-        out.append({'planned': planned, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        out.append({'planned': planned, 'oneway': oneway, 'derived': derived, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
