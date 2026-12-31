@@ -98,6 +98,17 @@ class NoticeStops(unittest.TestCase):
         finally:
             b._line_shapes['lines'], b._radar_cache['data'] = old, radar
 
+    def test_sloppy_typing(self):
+        import backend as b
+        for t in ('Linie 1: Unfall Pablo Picasso Str,', 'Unfall Pablo-Picasso-Straße', 'Unfall Pablo Picasso', 'unfall pablo picasso strasse!'):
+            self.assertTrue(ns.mentioned('Pablo-Picasso-Str.', ns.flat(t)), t)
+        self.assertFalse(ns.mentioned('Pablo-Picasso-Str.', ns.flat('Unfall in der Picassostraße')))
+        self.assertFalse(ns.mentioned('Planckstr.', ns.flat('Unfall am Planck-Institut')))
+        self.assertEqual(ns.locate(['Pablo Picasso Straße'], {'Pablo-Picasso-Str.': (1, 2)}), [['Pablo-Picasso-Str.', 1, 2]])
+        for d in ('Linie 1 wird zum Neustädter See umgeleitet.', 'Umleitung zum Neustädter See', 'Wir fahren zum Neustädter See.'):
+            self.assertEqual(ns.new_end({'title': 'Linie 1: Unfall', 'desc': d}, b._line_nums), {'1': ['Neustädter See']}, d)
+        self.assertEqual(ns.new_end({'title': 'Linie 1: Unfall', 'desc': 'Linie 1 wird über Listemannstr. umgeleitet.'}, b._line_nums), {})
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}

@@ -6159,7 +6159,7 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     """lines, the closed street(s), the diversion near it, mentioned stops and pins for one message."""
     keys = _disr_line_keys(item, lines)
     text = f"{item.get('title') or ''} {item.get('desc') or ''}"
-    low = re.sub(r'\s+', ' ', text.lower())
+    low, loose = re.sub(r'\s+', ' ', text.lower()), noticestops.flat(f"{item.get('title') or ''} | {item.get('desc') or ''}")
     named = []
     for nm, (lat, lon) in stops.items():
         nm = re.sub(r'\s*\((tram|bus|tram/bus)\)$', '', nm, flags=re.I)
@@ -6167,6 +6167,7 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
         if not hit and '/' in nm:                      # "S-Bahnhof Buckau" of "S-Bahnhof Buckau/Puppentheater"
             hit = any(len(x) >= 10 and re.search(rf'(?<!\w){re.escape(x)}(?!\w)', low) and sum(x in o.lower().split('/') for o in stops) == 1
                       for x in nm.lower().split('/'))
+        hit = hit or noticestops.mentioned(nm, loose)
         if hit and all(n['name'] != nm for n in named):
             named.append({'name': nm, 'lat': lat, 'lon': lon})
     # "Leipziger Chaussee (Quittenweg)" is the loop there, not also the stop "Leipziger Chaussee"
@@ -6263,7 +6264,7 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
         # where it happened, not a stop on the way round; the title counts more than the text
         title = (item.get('title') or '').lower()
         site = sorted((n for n in named if noticestops.norm(n['name']) not in around),
-                      key=lambda n: (n['name'].lower() not in title, low.find(n['name'].lower())))
+                      key=lambda n: (not (n['name'].lower() in title or noticestops.mentioned(n['name'], noticestops.flat(title))), low.find(n['name'].lower())))
         if site:
             pins = [{'lat': site[0]['lat'], 'lon': site[0]['lon'], 'label': site[0]['name']}]
     return keys, detour, closed, named[:12], pins[:1]

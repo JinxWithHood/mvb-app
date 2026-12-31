@@ -122,6 +122,23 @@ def norm(name):
     return re.sub(r'\s+', ' ', re.sub(r'\s*/\s*', '/', n)).strip(' .,')
 
 
+def flat(text):
+    """How people type it: "Pablo Picasso Str," = "Pablo-Picasso-Str." = "Pablo-Picasso-Straße"."""
+    t = re.sub(r'\((?:tram|bus|tram/bus)\)', ' ', str(text or '').lower()).replace('é', 'e').replace('ß', 'ss')
+    t = re.sub(r'(?:strasse|str\.|str\b)', 'str ', t)
+    t = re.sub(r'\bs[- ]?(?:bahnhof|bhf|bf)\b\.?', 's bahnhof', t)
+    return re.sub(r'\s+', ' ', re.sub(r"[-.,;:!?()\"'„“]", ' ', t)).strip()
+
+
+def mentioned(name, text):
+    """Is this stop named in the text? text: already flat()."""
+    n = flat(name)
+    if len(n) < 6:
+        return False
+    forms = [n] + ([n[:-4]] if n.endswith(' str') and n.count(' ') > 1 else [])      # "Unfall Pablo Picasso"
+    return any(re.search(rf'(?<!\w){re.escape(f)}(?!\w)', text) for f in forms)
+
+
 def _names(text):
     text = re.sub(r'\([^)]*\)', '', text)
     text = re.split(r'(?<!tr)\.\s|\.$', text)[0]       # up to the end of the sentence ("Str." is no end)
@@ -168,6 +185,9 @@ def locate(names, stops):
         if not hit:                                    # "Halberstädter Straße" -> "Halberstädter Str./Leipziger Str."
             cand = {n: p for x in k.split('/') for n, p in parts.get(x, [])}
             hit = next(iter(cand.items())) if len(cand) == 1 else None
+        if not hit:
+            like = [(n, p) for n, p in stops.items() if flat(n) == flat(name)]
+            hit = like[0] if like else None
         hit = hit or by.get(_RENAMED.get(k)) or by.get(_USUAL.get(k))
         row = [hit[0], hit[1][0], hit[1][1]] if hit else [name, None, None]
         if all(o[0] != row[0] for o in out):
@@ -243,6 +263,10 @@ _END = re.compile(r'\b(?:fahren|fährt|verkehrt|verkehren|enden|endet|wenden|wen
                   r'(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s*/\s*[A-ZÄÖÜ][\wäöüß.-]*|\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
 
 
+_END_ROUND = re.compile(r'\b(?:(?:wird|werden)\s+(?:\w+\s+)?|[Uu]mleitung\s+)(?:bis\s+)?(?:zum|zur|nach|bis)\s+(?:Haltestelle\s+)?'
+                        r'(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)(?=\s+(?:umgeleitet|umgelenkt|geführt|geleitet)|\s*[.!]?\s*$)')
+
+
 def new_end(item, line_nums, every=()):
     """{'4': ['Messegelände']} from "Wir fahren zum Messegelände." / "verkehren nur bis Buckau (Wasserwerk)"."""
     out, cur = {}, line_nums(item.get('title')) or list(every)     # every: "Alle Linien fahren …"
@@ -253,7 +277,7 @@ def new_end(item, line_nums, every=()):
         for sent in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row):
             if re.search(r'\b(?:über|zwischen|wieder|planmäßig|regulär|normal\w*)\b', sent, re.I):
                 continue
-            m = _END.search(sent)
+            m = _END.search(sent) or _END_ROUND.search(sent)
             if m:
                 to = [m.group('to').strip(' .')]
                 more = re.match(r'\s*(?:und|oder|bzw\.?|/)\s+(?:zum\s+|zur\s+|nach\s+|bis\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*)*)', sent[m.end():])
