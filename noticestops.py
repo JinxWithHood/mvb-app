@@ -97,6 +97,10 @@ def closed_stops(item, stops):
 ALL_LINES = re.compile(r'\balle(?:\s+(?:betroffenen|dortigen|straßenbahn|tram)\w*)?\s*-?\s*(?:straßenbahn|tram)?(?:linien|bahnen|straßenbahnen)\b', re.I)
 
 
+DELAY = re.compile(r'\b(?:verzögerung|verspätung|behinderung|fahrzeitverlängerung|unregelmäßigkeit)|\bstau(?:s|ungen)?\b|verspätet', re.I)
+WHOLE_NET = re.compile(r'\balle\w*\s+(?:straßenbahn|tram|bus)?-?\s*linien\b[^.!?\n]{0,30}\b(?:stadtgebiet|liniennetz|netz|magdeburg)|\b(?:im|ins)\s+(?:gesamten?|ganzen?)\s+(?:stadtgebiet|liniennetz|netz)', re.I)
+
+
 def sections(item):
     """[(name, [stops])]: a part of a street that is only known by its nickname."""
     t = f"{item.get('title') or ''}. {item.get('desc') or ''}"

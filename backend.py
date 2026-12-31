@@ -6127,6 +6127,8 @@ def _disruption_kind(item):
             return kind
     if re.search(r'gesperrt|sperrung', text, re.I):
         return 'closure'
+    if noticestops.DELAY.search(text):
+        return 'delay'
     return 'other'
 
 
@@ -6370,6 +6372,34 @@ def _section_geometry(names, stops, net):
     return [way[6:-6]] if len(way) > 20 else []
 
 
+def _slow_stretch(item, lines, keys):
+    """{street: [track in it]} for "Verzögerungen auf der …straße": the trams' way inside the named street."""
+    for street, role in _streets_in(item):
+        geo = [g for g in (_street_geometry(street) or []) if len(g) > 1] if role != 'detour' else []
+        if not geo:
+            continue
+        ways = [w for k, e in lines.items() if k.startswith('tram:') and (not keys or k in keys) for w in plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])]
+        geo = _cluster_pieces(geo, [p for w in ways for p in w[::8]] or None)
+        spots = [p for g in geo for p in plannedway._dense(g)]
+        runs = []
+        for w in ways:
+            cur, gap = [], 0
+            for p in plannedway._dense(w) + [None]:
+                if p and min(routesnap.dist(p, q) for q in spots) < 28:
+                    cur, gap = cur + [p], 0
+                elif p and cur and gap < 5:            # a crossing, a short bend
+                    cur, gap = cur + [p], gap + 1
+                else:
+                    runs.append(cur[:len(cur) - gap])
+                    cur, gap = [], 0
+        best = max(runs, key=plannedway._len, default=[])
+        if len(best) > 1 and plannedway._len(best) > 100:
+            return {street: [_thin(best, 15)]}
+        if not ways or not any(k.startswith('tram:') for k in keys):      # buses: the street itself
+            return {street: [_thin(max(geo, key=_poly_len), 15)]}
+    return {}
+
+
 def _build_disruption_map(items, keep=True):
     """keep=False: only try something out (/stoerung_test), the live map must not see it."""
     lines = _known_lines()
@@ -6402,6 +6432,21 @@ def _build_disruption_map(items, keep=True):
             every = [k.split(':', 1)[1] for k in keys]
         else:
             every = []
+        # nothing closed, it only takes longer: where exactly
+        slow, words = {}, f"{it.get('title')}. {it.get('desc')}"
+        whole = bool(not keys and noticestops.WHOLE_NET.search(words))
+        if not done and not closed and _disruption_kind(it) == 'delay':
+            try:
+                slow = _slow_stretch(it, lines, keys)
+            except Exception as ex:
+                print(f"[WARN] Verzögerung auf Karte: {ex}")
+            if slow:
+                name, runs = next(iter(slow.items()))
+                m = plannedway._mid_of(runs[:1])[0]
+                pins = [{'lat': m[0], 'lon': m[1], 'label': name}]
+                if not keys and (whole or noticestops.ALL_LINES.search(words)):
+                    keys = [k for k, e in sorted(lines.items(), key=lambda t: int(re.sub(r'\D', '', t[0]) or 0)) if k.startswith('tram:') and not _dfeed.is_night(k)
+                            and any(routesnap._seg_dist(m, a, b) < 30 for w in plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)]) for a, b in zip(w, w[1:]))]
         served, skipped = {}, {}
         around = [p for rs in closed.values() for r in rs for p in r[::5]] + [[p['lat'], p['lon']] for p in pins]
         for k in [] if ahead else keys:
@@ -6545,7 +6590,7 @@ def _build_disruption_map(items, keep=True):
                 ways = plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])
                 if any(routesnap._seg_dist(p, a, b) < 40 for p in at for w in ways for a, b in zip(w, w[1:])):
                     also.append(k)
-        out.append({'also': also, 'closedAt': [n for n, _ in noticestops.closed_stops(it, stops) if n in closed], 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        out.append({'slow': slow, 'net': whole, 'also': also, 'closedAt': [n for n, _ in noticestops.closed_stops(it, stops) if n in closed], 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
@@ -6771,12 +6816,12 @@ def bot_test():
         short = lambda ks: ', '.join(str((meta.get(k) or {}).get('short') or k.partition(':')[2]) for k in ks) or '–'
         trams = [k for k in it['lines'] if k.startswith('tram:')]
         understood = {
-            'Linien': short(it['lines']),
+            'Linien': ('alle im Stadtgebiet' + (f" (dort: {short(it['lines'])})" if it['lines'] else '')) if it.get('net') else short(it['lines']),
             'Art': _dfeed.KIND_LABEL.get(it['kind'], 'Störung'),
             'Ort': ', '.join(dict.fromkeys([*it['closed'], *[p['label'] for p in it['pins'] if p.get('label')]])) or '–',
             'Fährt dort auch': short(it['also']),
             'Weg gefunden': short([k for k in it['lines'] if it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k)]),
-            'Ohne neuen Weg': short([k for k in trams if not (it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k))]),
+            'Ohne neuen Weg': '–' if it['kind'] == 'delay' else short([k for k in trams if not (it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k))]),
         }
         return jsonify({'content': msg['content'], 'embed': msg['embed'], 'png': png, 'posted': posted, 'understood': understood})
     except Exception as ex:

@@ -70,6 +70,21 @@ class NoticeStops(unittest.TestCase):
                  'Herrenkrug (Tram)': (5, 5), 'Buckau (Wasserwerk)': (6, 6)}
         self.assertEqual([x[1] for x in ns.locate(['City Carre', 'Hauptbahnhof', 'Hbf/Willy-Brandt-Platz', 'Alte Neustadt', 'Herrenkrug', 'Buckau'], stops)], [1, 3, 4, 5, 6])     # both spellings of the station are one stop
 
+    def test_delays_in_the_whole_net(self):
+        import backend as b
+        import discord_feed as df
+        m = {'title': 'Alle Linien im Stadtgebiet', 'desc': 'Aktuell kommt es zu Verzögerungen auf der Otto-von-Guericke-Str.'}
+        self.assertEqual(b._disruption_kind(m), 'delay')
+        self.assertTrue(ns.WHOLE_NET.search(m['title']))
+        self.assertFalse(ns.WHOLE_NET.search('Alle Linien fahren über die Otto-von-Guericke Str.'))
+        self.assertEqual([s for s, _ in b._streets_in(m)], ['Otto-von-Guericke-Straße'])
+        self.assertEqual(b._disruption_kind({'title': 'Linie 1: Unfall', 'desc': 'Es kommt zu Verspätungen.'}), 'accident')
+        msg = df.message({'kind': 'new', 'item': dict(m, id='x', kind='delay', net=True, lines=['tram:9'], slow={'Otto-von-Guericke-Straße': []})})
+        f = {x['name']: x['value'] for x in msg['embed']['fields']}
+        self.assertIn('Alle Linien', f['Linien'])
+        self.assertEqual(f['Wo'], 'Otto-von-Guericke-Straße')
+        self.assertIn('closedAt', df._slim({'closedAt': ['Hauptbahnhof']}))
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}

@@ -32,7 +32,7 @@ CARD = (255, 255, 255)
 KIND_LABEL = {
     'blocked': 'Gleis blockiert', 'closure': 'Sperrung',    'parked': 'Falschparker',
     'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
-    'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung',
+    'event': 'Veranstaltung', 'defect': 'Technische Störung', 'delay': 'Verzögerungen', 'weather': 'Unwetter', 'other': 'Störung',
 }
 
 
@@ -334,7 +334,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
     # close-up of the place itself: the closed part and what lies around it. A long way round
     # simply leaves the picture, its dots run up to the edge.
-    core = [p for run in closed for p in run] or [[p['lat'], p['lon']] for p in pins] or [[q['lat'], q['lon']] for q in named]
+    slow = [run for runs in (item.get('slow') or {}).values() for run in runs if len(run) > 1]
+    core = [p for run in closed or slow for p in run] or [[p['lat'], p['lon']] for p in pins] or [[q['lat'], q['lon']] for q in named]
     if core:
         mid = [(min(p[i] for p in core) + max(p[i] for p in core)) / 2 for i in (0, 1)]
 
@@ -574,6 +575,16 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                         d.polygon([tip(15, 0), tip(12, 2.45), tip(5, math.pi), tip(12, -2.45)], fill=(255, 255, 255, 255))
                         d.polygon([tip(11.5, 0), tip(9, 2.45), tip(3.5, math.pi), tip(9, -2.45)], fill=INK + (255,))
 
+    # it only takes longer here: an amber glow, the line itself stays visible (nothing is closed)
+    for run in slow:
+        for r in proj(run):
+            glow = Image.new('RGBA', over.size, (0, 0, 0, 0))
+            g = ImageDraw.Draw(glow)
+            _line(g, r, AMBER + (255,), 27 * SS)
+            _line(g, r, (255, 255, 255, 255), 18 * SS)
+            _line(g, r, (0, 0, 0, 0), 11 * SS)
+            over.alpha_composite(glow)
+
     # the closed part: a red band with a dotted core
     cl_runs = _one_track([r for run in closed for r in proj(run)], [r for *_, rs_ in aff for r in rs_], max(26 / mpp, 9 * SS))
     if item.get('closedAt') and len(closed) > 1:       # a stop with tracks in two streets: each of them
@@ -674,6 +685,16 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             cx_, cy_ = x + dx * SS, y + dy * SS
             if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
                 taken.append(_chip(d, cx_, cy_, text, RED + (255,), (255, 255, 255), f_lab, pad=11 * SS))
+                break
+    for street, runs in (item.get('slow') or {}).items():
+        x, y = _mid([px(p) for p in max(runs, key=len)])
+        text = f'Verzögerungen {street}'
+        tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
+        side = tw / SS + 26
+        for dx, dy in ((side, 0), (-side, 0), (side, 34), (-side, 34), (side, -34), (-side, -34), (side, 70), (-side, 70), (0, 60), (0, -90)):
+            cx_, cy_ = x + dx * SS, y + dy * SS
+            if free((cx_ - tw, cy_ - 15 * SS, cx_ + tw, cy_ + 15 * SS)):
+                taken.append(_chip(d, cx_, cy_, text, AMBER + (255,), INK, f_lab, pad=11 * SS))
                 break
     # stops the message names: big dots + names
     for s in named:
@@ -809,6 +830,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     # head card: warning icon, kind, line badges, title
     hx, hy = 18 * SS, 18 * SS
     kind = KIND_LABEL.get(item.get('kind') or 'other', 'Störung')
+    if item.get('net') and item.get('lines'):
+        kind += ' · dort fährt'                        # the message is about all lines, these run at the place
     title = str(item.get('title') or 'Störung')
     max_w = (W - 36) * SS
     words, rows = title.split(), ['']
@@ -868,6 +891,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     if unused:
         leg.append(('line', [RED], (f"Ab {str(item['starts'])[8:10]}.{str(item['starts'])[5:7]}. " + ('fährt sie hier nicht' if len(aff) == 1 else 'fährt hier keine davon')) if item.get('starts')
                     else 'Hier fährt sie gerade nicht' if len(aff) == 1 else 'Hier fährt gerade keine davon'))
+    if slow:
+        leg.append(('slow', AMBER, 'Hier dauert es länger'))
     if closed:
         st = str(item.get('starts') or '')
         leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)'))
@@ -905,6 +930,9 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 for q, cc in enumerate(c):
                     span = (b[0] - a[0]) / len(c)
                     _line(d, [(a[0] + q * span, yy), (a[0] + (q + 1) * span, yy)], cc + (255,), 7 * SS)
+            elif kind_ == 'slow':
+                for col, wd in ((AMBER, 19), ((255, 255, 255), 13), (MUTED, 7)):
+                    _line(d, [a, b], col + (255,), wd * SS)
             elif kind_ == 'closed':
                 _line(d, [a, b], RED + (70,), 18 * SS)
                 _line(d, [a, b], (255, 255, 255, 255), 10 * SS)

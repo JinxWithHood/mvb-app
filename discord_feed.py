@@ -20,9 +20,9 @@ MISSING_ROUNDS = 2     # a message must be gone this many looks in a row before 
 UPDATE_GAP = 30 * 60   # at most one "aktualisiert" per message and half hour
 
 EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': '🎪', 'defect': '⚠️', 'parked': '🚗', 'blocked': '🚗', 'closure': '⛔',
-         'weather': '🌩️', 'other': '⚠️'}
+         'delay': '🐌', 'weather': '🌩️', 'other': '⚠️'}
 KIND_LABEL = {'accident': 'Unfall', 'parked': 'Falschparker', 'blocked': 'Gleis blockiert', 'closure': 'Sperrung', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
-              'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung'}
+              'event': 'Veranstaltung', 'defect': 'Technische Störung', 'delay': 'Verzögerungen', 'weather': 'Unwetter', 'other': 'Störung'}
 RED, AMBER, GREEN, BLUE = 0xDC2626, 0xF59E0B, 0x16A34A, 0x2563EB
 
 
@@ -107,7 +107,7 @@ def _changed(old, new):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'also', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'also', 'closedAt', 'slow', 'net', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -324,12 +324,16 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         pass
     head = '🔄 Neuer Linienweg: ' if it.get('way') else '🔄 Aktualisiert: ' if kind == 'update' else f'{emoji} '
     fields = []
-    if lines:
+    if it.get('net'):
+        fields.append({'name': 'Linien', 'value': '🚋 **Alle Linien** im Stadtgebiet' + (f'\nDirekt vor Ort: {lines}' if lines else ''), 'inline': True})
+    elif lines:
         fields.append({'name': 'Linien', 'value': lines, 'inline': True})
     fields.append({'name': 'Art', 'value': KIND_LABEL.get(it.get('kind') or 'other', 'Störung'), 'inline': True})
     if it.get('time') and it.get('time') != 'Aktuell':
         fields.append({'name': 'Gemeldet', 'value': str(it.get('time'))[:60], 'inline': True})
     de = lambda x: '.'.join(reversed(x.split('-')))
+    if it.get('slow'):
+        fields.append({'name': 'Wo', 'value': ', '.join(it['slow']), 'inline': True})
     if it.get('from') or it.get('until'):
         span = ' '.join(([f"ab {de(it['from'])}"] if it.get('from') and not it.get('until') else [f"{de(it['from'])}"] if it.get('from') else [])
                         + ([f"bis {de(it['until'])}"] if it.get('until') else []))
