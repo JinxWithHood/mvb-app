@@ -3612,6 +3612,10 @@ def _line_shapes_job(jobs):
                     if pkey == key:
                         entry.update(meta)
                     entry.setdefault('changes', {})
+                    if (usualway.depot_end(pkey, simp) is not None and (entry['shapes'].get(direction) or {}).get('pts')
+                            and usualway.depot_end(pkey, entry['shapes'][direction]['pts']) is None):
+                        entry['shapes'][direction]['ts'] = time.time() - LINE_SHAPES_MAX_AGE + 2400
+                        continue
                     served = [[st['name'], round(st['lat'], 5), round(st['lon'], 5), int(bool(st.get('cancelled')))]
                               for st in trip.get('stops') or [] if st.get('name') and st.get('lat') is not None
                               and _line_key({'type': (trip.get('types') or {}).get(st.get('short'), trip.get('type')),
@@ -3689,7 +3693,8 @@ def get_line_shapes():
         direction = (v.get('direction') or '').strip() or '?'
         entry = _line_shapes['lines'].get(key)
         have = entry['shapes'].get(direction) if entry else None
-        if have and have.get('ts', 0) > max(cutoff, _shape_min_ts.get(key, 0)):
+        soon = time.time() - 2400 if have and usualway.depot_end(key, have.get('pts')) is not None else 0
+        if have and have.get('ts', 0) > max(cutoff, _shape_min_ts.get(key, 0), soon):
             continue
         if not have and entry and len([d for d in entry['shapes'] if '|' not in d]) >= 4:
             continue
@@ -3724,7 +3729,7 @@ def get_line_shapes():
     with _line_shapes_lock:
         out = [{
             'key': e['key'], 'short': e.get('short'), 'line': e.get('line'), 'type': e.get('type'),
-            'color': e.get('color'), 'shapes': [s['pts'] for s in e['shapes'].values()] + (e.get('_loops') or []),
+            'color': e.get('color'), 'shapes': usualway.usual(e['key'], [s['pts'] for s in e['shapes'].values() if s.get('pts')]) + (e.get('_loops') or []),
             'changes': [{k: v for k, v in c.items() if k != 'ts'} for c in (e.get('changes') or {}).values()],
             'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()],
         } for e in _line_shapes['lines'].values()]
@@ -6166,6 +6171,19 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
 
     closed, pins = {}, []
     found = _streets_in(item)
+    for name, spots in noticestops.closed_stops(item, stops):     # "Hauptbahnhof gesperrt": the tracks at the stop(s)
+        geo = []
+        for p in spots:
+            for kk, e in lines.items():
+                if kk.startswith('tram:'):
+                    for s_ in _fresh_shapes(e):
+                        near_ = [q for q in plannedway._dense(s_['pts']) if routesnap.dist(q, p) < 100]
+                        if len(near_) > 5 and not any(routesnap.dist(near_[len(near_) // 2], g[len(g) // 2]) < 40 for g in geo):
+                            geo.append(near_)
+        if geo:
+            closed[name] = geo
+            pins = pins or [{'lat': spots[0][0], 'lon': spots[0][1], 'label': name}]
+            found = [(st, r) for st, r in found if not st.lower().startswith(name.lower())]
     for name, along in noticestops.sections(item):   # "Breiter Weg Nordabschnitt"
         geo = _section_geometry(along, stops, _snap_network())
         if geo:
@@ -6263,11 +6281,9 @@ def _nways_state():
 def _learn_normal_ways(items):
     """Remember how the trams really ran on the last days; freeze it for a message when it begins."""
     st, today = _nways_state(), datetime.datetime.now(local_tz).date()
-    _load_line_shapes()
     midnight = local_tz.localize(datetime.datetime(today.year, today.month, today.day, 3)).timestamp()
-    with _line_shapes_lock:
-        ways = {k: [s for s in _fresh_shapes(e) if s.get('ts', 0) > midnight]
-                for k, e in _line_shapes['lines'].items() if k.startswith('tram:')}
+    ways = {k: [s for s in _fresh_shapes(e) if s.get('ts', 0) > midnight and usualway.depot_end(k, s['pts']) is None]
+            for k, e in _known_lines().items() if k.startswith('tram:')}
     current = [it for it in items if not _stats_mod._looks_done(it)]
     froze = normalways.follow(st, current, today, _dfeed._similar)
     changed = normalways.record(st, ways, today)
@@ -6292,6 +6308,16 @@ def _known_lines():
     _load_line_shapes()
     with _line_shapes_lock:
         lines = dict(_line_shapes['lines'])
+    for k, e in list(lines.items()):                   # depot runs are not the way of the line
+        if k.startswith('tram:'):
+            full = [s for s in (e.get('shapes') or {}).values() if s.get('pts')]
+            use = usualway.usual(k, [s['pts'] for s in full])
+            if use != [s['pts'] for s in full]:
+                st = {x[0]: x for s in full for x in s.get('st') or []}
+                new = [next((s for s in full if s['pts'] is p), None) or
+                       {'ts': max(s.get('ts', 0) for s in full), 'pts': p, 'st': [x for x in st.values() if any(routesnap._seg_dist(x[1:3], a, b) < 60 for a, b in zip(p, p[1:]))]}
+                       for p in use]
+                lines[k] = dict(e, shapes={str(i): s for i, s in enumerate(new)})
     days = _nways_state().get('days') or {}
     for d in sorted(days, reverse=True):
         for k, w in days[d].items():
@@ -6369,6 +6395,13 @@ def _build_disruption_map(items, keep=True):
                     detour = {}
             except Exception as ex:
                 print(f"[WARN] Störung auf Karte: {ex}")
+        if not keys and not done and closed and noticestops.ALL_LINES.search(f"{it.get('title')}. {it.get('desc')}"):
+            at = [p for rs_ in closed.values() for r in rs_ for p in [r[len(r) // 2]]]        # "Alle Linien …": the trams that run there
+            keys = [k for k, e in sorted(lines.items(), key=lambda t: int(re.sub(r'\D', '', t[0]) or 0)) if k.startswith('tram:') and not _dfeed.is_night(k)
+                    and any(routesnap._seg_dist(p, a, b) < 30 for p in at for w in plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)]) for a, b in zip(w, w[1:]))]
+            every = [k.split(':', 1)[1] for k in keys]
+        else:
+            every = []
         served, skipped = {}, {}
         around = [p for rs in closed.values() for r in rs for p in r[::5]] + [[p['lat'], p['lon']] for p in pins]
         for k in [] if ahead else keys:
@@ -6399,8 +6432,8 @@ def _build_disruption_map(items, keep=True):
             shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
             try:
                 oneway = noticestops.one_way(it)
-                vias = noticestops.via(it, _line_nums)
-                newend = noticestops.new_end(it, _line_nums)
+                vias = noticestops.via(it, _line_nums, every)
+                newend = noticestops.new_end(it, _line_nums, every)
                 same = noticestops.same_as(it, _line_nums)
                 area, area_pts = noticestops.district(it, stops)
             except Exception as ex:
@@ -6418,6 +6451,10 @@ def _build_disruption_map(items, keep=True):
                                 near_ = [p for p in plannedway._dense(s_['pts']) if routesnap.dist(p, at_) < 110]
                                 if len(near_) > 4:
                                     avoid.append(near_)
+            platforms = {}
+            for kk, e in lines.items():
+                for n, p in (e.get('stops') or {}).items() if kk.startswith('tram:') else ():
+                    platforms.setdefault(re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I), []).append(p)
             tram_stops = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for kk, e in lines.items() if kk.startswith('tram:')
                           for n, p in (e.get('stops') or {}).items()}
             for k in keys:
@@ -6447,7 +6484,7 @@ def _build_disruption_map(items, keep=True):
                         runs = [r for g in got for r in g[1]]
                         if runs:
                             planned[k] = runs
-                            served[k] = plannedway.along(runs, way, tram_stops)
+                            served[k] = plannedway.along(runs, way, platforms)
                         segs = [(a, b) for g in gone for a, b in zip(g, g[1:])]
                         skipped[k] = sorted(([n, *p] for n, p in known.items() if min(routesnap._seg_dist(p, a, b) for a, b in segs) < 75
                                              and routesnap.dist(p, gone[0][0]) > 90), key=lambda x: min(range(len(gone[0])), key=lambda i: routesnap.dist(x[1:], gone[0][i])))
@@ -6459,7 +6496,8 @@ def _build_disruption_map(items, keep=True):
                             m = gone[0][len(gone[0]) // 2]
                             pins = [{'lat': m[0], 'lon': m[1], 'label': area, 'rough': True}]
                         continue
-                    site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins]
+                    mine = [r for r in shut if way and any(routesnap._seg_dist(r[len(r) // 2], a, b) < 40 for w in way for a, b in zip(w, w[1:]))]
+                    site = plannedway._mid_of(mine or shut) or [[p['lat'], p['lon']] for p in pins]
                     if same.get(n_) and not over:
                         runs = plannedway.like(way, [s['pts'] for s in _fresh_shapes(lines.get('tram:' + same[n_]) or {})], site)
                     else:
@@ -6468,7 +6506,7 @@ def _build_disruption_map(items, keep=True):
                         continue
                     planned[k] = runs
                     if not listed:
-                        extra = plannedway.along(runs, way, tram_stops)
+                        extra = plannedway.along(runs, way, platforms)
                         if extra:
                             served[k] = extra
                             derived.append(k)
@@ -6507,7 +6545,7 @@ def _build_disruption_map(items, keep=True):
                 ways = plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])
                 if any(routesnap._seg_dist(p, a, b) < 40 for p in at for w in ways for a, b in zip(w, w[1:])):
                     also.append(k)
-        out.append({'also': also, 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        out.append({'also': also, 'closedAt': [n for n, _ in noticestops.closed_stops(it, stops) if n in closed], 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
@@ -6561,6 +6599,7 @@ import discord_feed as _dfeed
 import normalways
 import noticestops
 import plannedway
+import usualway
 
 _discord = _dfeed.Feed(lambda: _kv_get('discord:feed'), lambda st: _kv_set('discord:feed', st))
 _tile_cache = {}

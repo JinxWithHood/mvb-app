@@ -219,6 +219,61 @@ class TrackGraph:
         return out
 
 
+def path_around(g, a, b, blocked, limit):
+    """Track path from a to b that keeps off the blocked edges {(u, v)} and never turns on the spot:
+    a tram cannot go round a sharp corner at a switch. Searches over directed edges."""
+    src, dst = g.project(a, SNAP_RADIUS), g.project(b, SNAP_RADIUS)
+    bad = lambda u, v: (u, v) in blocked or (v, u) in blocked
+    goals = {}
+    for _, (u, v, t, q) in dst:
+        if not bad(u, v):
+            goals.setdefault((u, v), (dist(g.pts[u], q), q))
+            goals.setdefault((v, u), (dist(g.pts[v], q), q))
+    best, heap = {}, []
+    for _, (u, v, t, q) in src:
+        if bad(u, v):
+            continue
+        for x, y in ((u, v), (v, u)):
+            c = dist(q, g.pts[y])
+            if c < best.get((x, y), (math.inf,))[0]:
+                best[(x, y)] = (c, None, q)
+                heapq.heappush(heap, (c, (x, y)))
+
+    def sharp(u, v, w):
+        kx = _m_lon(g.pts[v][0])
+        ax, ay = (g.pts[v][1] - g.pts[u][1]) * kx, (g.pts[v][0] - g.pts[u][0]) * M_LAT
+        bx, by = (g.pts[w][1] - g.pts[v][1]) * kx, (g.pts[w][0] - g.pts[v][0]) * M_LAT
+        la, lb = math.hypot(ax, ay), math.hypot(bx, by)
+        return la > 1 and lb > 1 and (ax * bx + ay * by) / (la * lb) < 0.3
+    done, found = set(), None
+    while heap:
+        c, e = heapq.heappop(heap)
+        if e in done:
+            continue
+        done.add(e)
+        if c > limit or (found and c >= found[0]):
+            break
+        for nb, w in g.adj[e[1]]:
+            n = (e[1], nb)
+            if nb == e[0] or bad(*n) or sharp(e[0], e[1], nb):
+                continue
+            if n in goals and (found is None or c + goals[n][0] < found[0]):
+                found = (c + goals[n][0], e, goals[n][1])
+            if c + w < best.get(n, (math.inf,))[0]:
+                best[n] = (c + w, e, None)
+                heapq.heappush(heap, (c + w, n))
+    if not found:
+        return None
+    out, e = [found[2]], found[1]
+    while e is not None:
+        out.append(g.pts[e[1]])
+        _, before, q = best[e]
+        if before is None:
+            out.append(q)
+        e = before
+    return out[::-1]
+
+
 _graph = {'net': None, 'g': None}
 
 

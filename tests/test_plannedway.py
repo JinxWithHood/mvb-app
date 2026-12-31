@@ -41,6 +41,29 @@ class Planned(unittest.TestCase):
         self.assertEqual(plannedway.plan(self.g, [N], [[52.2, 11.7]], []), [])
         self.assertEqual(plannedway.plan(None, [N], [[52.117, 11.606]], []), [])
 
+    def test_no_turning_on_the_spot(self):
+        # the short way joins the normal way against the direction of travel: not possible for a tram
+        g = self.g
+        w = rs.path_around(g, [52.12, 11.601], [52.12, 11.619], {(u, v) for u, v in g.segs if g.pts[u][0] == g.pts[v][0] == 52.12 and 11.605 <= min(g.pts[u][1], g.pts[v][1]) and max(g.pts[u][1], g.pts[v][1]) <= 11.615}, 8000)
+        self.assertIsNone(w)                           # right angles only: nothing to go round
+
+    def test_stop_with_two_platforms(self):
+        runs = plannedway.plan(self.g, [N], [[52.117, 11.606], [52.117, 11.614]], [])
+        got = plannedway.along(runs, [N], {'Platz': [[52.13, 11.61], [52.117, 11.610]], 'Oben': [[52.12, 11.61], [52.117, 11.612]]})
+        self.assertEqual([x[0] for x in got], ['Platz'])
+
+
+class Depot(unittest.TestCase):
+    def test_depot_run_is_not_the_way(self):
+        import usualway
+        depot = [52.05621, 11.67834]
+        fork = [52.10, 11.63]
+        a, b = [depot, fork, [52.12, 11.60]], [depot, fork, [52.13, 11.66]]
+        got = usualway.usual('tram:6', [a, b])
+        self.assertEqual(len(got), 1)
+        self.assertTrue(all(rs.dist(p, depot) > 4000 for p in got[0]))
+        self.assertEqual(usualway.usual('tram:2', [a, b]), [a, b])          # really ends there
+
 
 if __name__ == '__main__':
     unittest.main()

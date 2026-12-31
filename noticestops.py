@@ -62,6 +62,7 @@ _STRETCH = {
     'strombrücken': ['Heumarkt', 'Zollbrücke', 'Allee-Center'],
     'strombrücke': ['Heumarkt', 'Zollbrücke', 'Allee-Center'],
     'nordbrückenzug': ['Askanischer Platz', 'Gartenstr.', 'Turmschanzenstr./Friedensbrücke', 'Jerichower Platz'],
+    'otto-von-guericke str': ['Verkehrsbetriebe', 'Haeckelstr./Museum'],
     'strombrückenzug': ['Heumarkt', 'Zollbrücke', 'Allee-Center'],
 }
 _SECTIONS = (
@@ -70,6 +71,30 @@ _SECTIONS = (
     (r'breite[rn]? weg(?:es)?,?\s+(?:\(?\s*)?süd(?:abschnitt|teil|lich\w*)?|(?:südabschnitt|südteil)\s+(?:des\s+)?breite[rn]?\s+weg', 'Breiter Weg Süd',
      ['Alter Markt', 'Goldschmiedebrücke', 'Leiterstr.', 'Domplatz', 'Hasselbachplatz']),
 )
+
+
+def closed_stops(item, stops):
+    """[(name, [[lat, lon], …])] for "Hauptbahnhof gesperrt" / "Haltestelle Alter Markt gesperrt": the tracks at
+    a stop. The main station has two stops; without a closer name both are meant."""
+    out = []
+    for sent in re.split(r'(?<=[a-zäöüß)])[.!?]\s+|\n+', f"{item.get('title') or ''}\n{item.get('desc') or ''}"):
+        m = (re.search(r'(?:^|\b(?:haltestellen?|bereich|am|der|die|den|dem|ist|sind)\s+)([A-ZÄÖÜ][\wäöüß./-]*(?:\s*[/-]?\s*[A-ZÄÖÜ][\wäöüß./-]*)*)\s+(?:ist\s+|sind\s+|derzeit\s+|aktuell\s+|voll\s?|komplett\s+)*(?:gesperrt|nicht\s+befahrbar)', sent)
+             or re.search(r'(?:Voll)?[Ss]perrung\s+(?:am\s+|an\s+der\s+|der\s+|des\s+|im\s+Bereich\s+)?(?:Haltestelle\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s*[/-]?\s*[A-ZÄÖÜ][\wäöüß./-]*)*)', sent))
+        if not m:
+            continue
+        name = re.sub(r'^(?:Haltestellen?|Linien?)\s+', '', m.group(1)).strip(' .')
+        k = norm(re.sub(r'(?<=hof)s$', '', name))
+        if k in ('hauptbahnhof', 'hbf'):
+            got = [p for n, p in stops.items() if norm(n).startswith('hauptbahnhof/')]
+        else:
+            got = [p for n, p in stops.items() if k and (norm(n) == k or (len(k) >= 8 and k in norm(n).split('/')))]
+            got = got[:1]
+        if got and all(o[0] != name for o in out):
+            out.append((name, [[p[0], p[1]] for p in got]))
+    return out
+
+
+ALL_LINES = re.compile(r'\balle(?:\s+(?:betroffenen|dortigen|straßenbahn|tram)\w*)?\s*-?\s*(?:straßenbahn|tram)?(?:linien|bahnen|straßenbahnen)\b', re.I)
 
 
 def sections(item):
@@ -155,7 +180,7 @@ def _places(text):
     out = []
     for n in _names(text + ' '):
         n = re.sub(r'^(?:die|den|das|der|dem)\s+', '', n)
-        out += _STRETCH.get(n.lower(), [n])
+        out += _STRETCH.get(n.lower()) or _STRETCH.get(norm(n)) or [n]
     return out
 
 
@@ -171,9 +196,9 @@ def same_as(item, line_nums):
     return out
 
 
-def via(item, line_nums):
+def via(item, line_nums, every=()):
     """{'9': ['Listemannstr.', 'Agnetenstr.']} from "Linien 1, 9 und 10 werden über … umgeleitet"."""
-    out, cur = {}, line_nums(item.get('title'))
+    out, cur = {}, line_nums(item.get('title')) or list(every)     # every: "Alle Linien fahren …"
     for row in re.split(r'\n+', spaced(item.get('desc'))):
         h = _HEAD.match(row)
         if h:
@@ -214,9 +239,9 @@ _END = re.compile(r'\b(?:fahren|fährt|verkehrt|verkehren|enden|endet|wenden|wen
                   r'(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s*/\s*[A-ZÄÖÜ][\wäöüß.-]*|\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
 
 
-def new_end(item, line_nums):
+def new_end(item, line_nums, every=()):
     """{'4': ['Messegelände']} from "Wir fahren zum Messegelände." / "verkehren nur bis Buckau (Wasserwerk)"."""
-    out, cur = {}, line_nums(item.get('title'))
+    out, cur = {}, line_nums(item.get('title')) or list(every)     # every: "Alle Linien fahren …"
     for row in re.split(r'\n+', spaced(item.get('desc'))):
         h = _HEAD.match(row)
         if h:

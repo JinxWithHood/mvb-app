@@ -576,6 +576,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
     # the closed part: a red band with a dotted core
     cl_runs = _one_track([r for run in closed for r in proj(run)], [r for *_, rs_ in aff for r in rs_], max(26 / mpp, 9 * SS))
+    if item.get('closedAt') and len(closed) > 1:       # a stop with tracks in two streets: each of them
+        cl_runs = [r for run in closed for r in _one_track(proj(run), [r for *_, rs_ in aff for r in rs_], max(26 / mpp, 9 * SS))]
     for r in cl_runs:
         r = _dp(r, .8 * SS)
         _line(d, r, tuple(int(v * .35 + 255 * .65) for v in RED) + (255,), 22 * SS)
@@ -696,7 +698,9 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 taken.append(b)
                 break
 
-    for x, y, name, ink in [(*t, (20, 83, 45)) for t in served] + [(*t, (127, 29, 29)) for t in skipped]:
+    if item.get('closedAt') and cl_px:                 # the closed stop itself gets its name first
+        skipped.sort(key=lambda t: min(math.hypot(t[0] - q[0], t[1] - q[1]) for q in cl_px) > 14 * SS)
+    for x, y, name, ink in [(*t, (127, 29, 29)) for t in skipped[:2] if item.get('closedAt')] + [(*t, (20, 83, 45)) for t in served] + [(*t, (127, 29, 29)) for t in (skipped[2:] if item.get('closedAt') else skipped)]:
         f_skip = pin._font('SemiBold' if ink[1] > 80 else 'Medium', (14.5 if ink[1] > 80 else 13.5) * SS)
         extra = f'({partly[name]})' if name in partly else ''
         done = False

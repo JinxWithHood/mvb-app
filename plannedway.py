@@ -23,9 +23,10 @@ def along(runs, normal, stops):
     way = [p for r in runs for p in _dense(r)]
     segs = [(a, b) for r in normal for a, b in zip(r, r[1:])]
     out = []
-    for n, p in stops.items():
-        i = min(range(len(way)), key=lambda n_: rs.dist(way[n_], p)) if way else None
-        if i is not None and rs.dist(way[i], p) < 45 and min(rs._seg_dist(p, a, b) for a, b in segs) > 60:
+    for n, places in stops.items():                    # a stop can have platforms in several streets
+        places = places if isinstance(places[0], (list, tuple)) else [places]
+        i, p = min(((n_, p) for n_ in range(len(way)) for p in places), key=lambda t: rs.dist(way[t[0]], t[1])) if way else (None, None)
+        if i is not None and rs.dist(way[i], p) < 45 and min(rs._seg_dist(q, a, b) for q in places for a, b in segs) > 60:
             out.append((i, [n, p[0], p[1]]))
     return [x for _, x in sorted(out, key=lambda t: t[0])]
 
@@ -158,25 +159,49 @@ def _finder(graph, shut):
 
     def path(a, b):
         p = graph.path(a, b)
-        if not p or len(p) < 2:
-            return None
-        p = _dense([list(q) for q in p])
+        p = _dense([list(q) for q in p]) if p and len(p) > 1 else None
         # through the closed street? (just touching its end is fine)
-        if shut and sum(1 for q in p if min(rs.dist(q, s) for s in shut) < 12) * 15 > 90:
+        if p and not through(p):
+            return p
+        if not p or not shut:
             return None
-        return p
+        if blocked[0] is None:                         # then the long way round it
+            blocked[0] = {(u, v) for u, v in graph.segs if near(graph.pts[u], graph.pts[v])}
+        p = rs.path_around(graph, a, b, blocked[0], 8000)
+        p = _dense([list(q) for q in p]) if p and len(p) > 1 else None
+        return p if p and not through(p) else None
+
+    def through(p):
+        return bool(shut) and sum(1 for q in p if min(rs.dist(q, s) for s in shut) < 12) * 15 > 90
+
+    def near(a, b):
+        m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
+        return min(rs.dist(m, s) for s in shut) < 12
+    blocked = [None]
     path.shut = shut
     return path
 
 
-def _nearest(path, p, pts):
+def _nearest(path, p, pts, away=False):
     """Shortest way along the tracks from p to one of pts (the normal way)."""
+    row = pts                                          # away: ordered so that the line goes on from the problem outwards
     pts = [q for q in pts if not path.shut or min(rs.dist(q, s) for s in path.shut) > 25]
     near = sorted(pts, key=lambda q: rs.dist(p, q))
     # the closest ones, and some further away: the junction need not be the closest point
-    cand = near[:14] + near[14:120:7]
+    cand = near[:14] + near[14:120:7] + near[120:300:10]
     ways = [w for w in (path(p, q) for q in cand) if w]
+    if away:                                           # no turning back where it joins the normal way
+        ways = [w for w in ways if _goes_on(w, row)]
     return min(ways, key=_len) if ways else None
+
+
+def _goes_on(way, row):
+    if len(way) < 3:
+        return True
+    i = min(range(len(row)), key=lambda n: rs.dist(row[n], way[-1]))
+    a, b, c, d = way[-3], way[-1], row[max(0, min(i, len(row) - 3))], row[min(i + 2, len(row) - 1)]
+    k = 0.614                                          # a degree of longitude is shorter here
+    return (b[0] - a[0]) * (d[0] - c[0]) + (b[1] - a[1]) * (d[1] - c[1]) * k * k > 0
 
 
 def _off_runs(way, segs):
@@ -193,6 +218,19 @@ def _off_runs(way, segs):
     return runs
 
 
+def around(path, normal, site, segs):
+    """Shortest way from the normal way before the problem to the normal way behind it."""
+    best = None
+    for before, after in _sides([_through(normal, site)], site):
+        free = lambda pts: [p for p in pts if min(rs.dist(p, s) for s in path.shut) > 30]
+        for p in free(before)[-12:]:
+            for q in free(after)[:12]:
+                w = path(p, q)
+                if w and (best is None or _len(w) < _len(best)):
+                    best = w
+    return _off_runs(best, segs) if best and _len(best) < 2500 else []
+
+
 def plan(graph, normal, stops, closed, site=()):
     """graph: track graph, normal: [[…]] normal way, stops: [[lat, lon], …] extra stops in order,
     closed: [[…]] closed street, site: where the problem is. -> runs that leave the normal way."""
@@ -201,8 +239,8 @@ def plan(graph, normal, stops, closed, site=()):
         return []
     path = _finder(graph, closed)
     pts = [p for p in stops if min(rs._seg_dist(p, a, b) for a, b in segs) > 60]
-    if not pts:
-        return []
+    if not pts:                                        # the named places are on the normal way anyway: just round the problem
+        return around(path, normal, list(site) or _mid_of(closed or []), segs) if stops and closed else []
     mid = []
     for a, b in zip(pts, pts[1:]):
         p = path(a, b)
@@ -213,7 +251,8 @@ def plan(graph, normal, stops, closed, site=()):
     site = list(site) or _mid_of(closed or [])
     for before, after in _sides([_through(normal, site)], site):
         for x, y in ((before, after), (after, before)):
-            h, t = _nearest(path, pts[0], x), _nearest(path, pts[-1], y)
+            out = lambda s: s[::-1] if s is before else s
+            h, t = _nearest(path, pts[0], out(x), True), _nearest(path, pts[-1], out(y), True)
             if h and t:
                 ends.append((h, t))
     if not ends:

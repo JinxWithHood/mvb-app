@@ -57,7 +57,7 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual([x[0] for x in ns.sections(m)], ['Breiter Weg Nord'])
         m = P('Ab Alter Markt folgende Linienführung\nLinie 2: City Carre, Otto-von-Guericke Str.\nLinie 5: City Carre, Hbf/Willy-Brandt-Platz, Otto-von-Guericke Str.\n'
               'Linie 10: Gleiche Linienführung wie Linie 1', 'Breiter Weg Südabschnitt gesperrt')
-        self.assertEqual({k: len(v) for k, v in ns.via(m, b._line_nums).items()}, {'2': 2, '5': 3})
+        self.assertEqual({k: len(v) for k, v in ns.via(m, b._line_nums).items()}, {'2': 3, '5': 4})     # the street counts as its two stops
         self.assertEqual(ns.same_as(m, b._line_nums), {'10': '1'})
         self.assertEqual(b._disr_line_keys(m, {f'tram:{n}' for n in range(1, 11)}), ['tram:2', 'tram:5', 'tram:10'])
         m = P('Aber es ist Hallische Str. gesperrt.\nLinie 9 verkehrt ab City Carre über Adelheidring, Große Diesdorfer Str., Südring, Wiener Str und danach wieder normale Linienführung\n'
@@ -69,6 +69,17 @@ class NoticeStops(unittest.TestCase):
         stops = {'City Carré': (1, 1), 'Hauptbahnhof/Kölner Platz': (2, 2), 'Hauptbahnhof/Willy-Brandt-Platz': (3, 3), 'Alte Neustadt, Lostauer Str.': (4, 4),
                  'Herrenkrug (Tram)': (5, 5), 'Buckau (Wasserwerk)': (6, 6)}
         self.assertEqual([x[1] for x in ns.locate(['City Carre', 'Hauptbahnhof', 'Hbf/Willy-Brandt-Platz', 'Alte Neustadt', 'Herrenkrug', 'Buckau'], stops)], [1, 3, 4, 5, 6])     # both spellings of the station are one stop
+
+    def test_closed_stop(self):
+        import backend as b
+        stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}
+        m = {'title': 'Hauptbahnhof gesperrt', 'desc': 'Alle Linien fahren über die Otto-von-Guericke Str.'}
+        self.assertEqual(ns.closed_stops(m, stops), [('Hauptbahnhof', [[1, 1], [2, 2]])])
+        self.assertEqual(ns.via(m, b._line_nums, ['4']), {'4': ['Verkehrsbetriebe', 'Haeckelstr./Museum']})
+        self.assertTrue(ns.ALL_LINES.search(m['desc']))
+        self.assertEqual(ns.closed_stops({'title': 'Hauptbahnhof/Kölner Platz gesperrt', 'desc': ''}, stops), [('Hauptbahnhof/Kölner Platz', [[1, 1]])])
+        self.assertEqual(ns.closed_stops({'title': 'Haltestelle Alter Markt gesperrt', 'desc': ''}, stops), [('Alter Markt', [[4, 4]])])
+        self.assertEqual(ns.closed_stops({'title': 'Unfall am Hauptbahnhof', 'desc': 'Die Hallische Straße ist gesperrt.'}, stops), [])
 
     def test_parts_of_town(self):
         stops = {'Arndtstr.': (1, 1), 'Neustädter See': (2, 2), 'Mariannenstr.': (3, 3), 'Sudenburg, Kroatenweg': (4, 4), 'Sudenburg, Braunlager Str.': (5, 5), 'Budenbergstr.': (6, 6)}
