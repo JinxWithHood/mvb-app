@@ -171,6 +171,14 @@ def flat(text):
     return re.sub(r'\s+', ' ', re.sub(r"[-.,;:!?()\"'„“]", ' ', t)).strip()
 
 
+def _one_slip(a, b):
+    """One letter too many, missing, wrong, or two swapped."""
+    if a == b:
+        return True
+    i = next((n for n, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i + 1:] or (a[i:i + 2] == b[i:i + 2][::-1] and a[i + 2:] == b[i + 2:])
+
+
 def mentioned(name, text):
     """Is this stop named in the text? text: already flat()."""
     n = flat(name)
@@ -230,12 +238,17 @@ def locate(names, stops):
             cand = {n: p for x in k.split('/') for n, p in parts.get(x, [])}
             hit = next(iter(cand.items())) if len(cand) == 1 else None
         if not hit:
-            like = [(n, p) for n, p in stops.items() if flat(n) == flat(str(name))]
+            f = flat(str(name)).replace(' ', '')       # "Benediktiner Str./Gesellschaftshaus"
+            like = [(n, p) for n, p in stops.items() if flat(n).replace(' ', '') == f]
             hit = like[0] if like else None
         hit = hit or by.get(_RENAMED.get(k)) or by.get(_USUAL.get(k))
         if not hit and '/' in k:                       # "Zoo/Pettenkoferstr.": two stops next to each other, the outer one
             both = [x for x in (by.get(p) or next(iter(parts.get(p, [])), None) for p in k.split('/')) if x]
             hit = both[-1] if len(both) == 2 and rs.dist(both[0][1], both[1][1]) < 900 else None
+        if not hit and len(k) >= 7 and ' ' not in k.replace(' str', ''):              # a slip of the finger: "Agenetenstr."
+            f = flat(str(name))
+            like = [(n, p) for n, p in stops.items() if flat(n)[:1] == f[:1] and abs(len(flat(n)) - len(f)) < 2 and _one_slip(flat(n), f)]
+            hit = like[0] if len({flat(n) for n, _ in like}) == 1 else None
         row = [hit[0], hit[1][0], hit[1][1]] if hit else [name, None, None]
         if all(o[0] != row[0] for o in out):
             out.append(row)
@@ -361,6 +374,24 @@ def way_ends(item, line_nums):
     return out
 
 
+def far_end(item, line_nums):
+    """{'2': 'Leipziger Chaussee'} from "Linie 2 fährt ab … über S-Bahnhof Buckau nach Leipziger Chaussee": where the way named ends.
+    (Whether that is a foreign place or just the usual end of the line, only the map can tell.)"""
+    out, cur = {}, line_nums(item.get('title'))
+    for row in re.split(r'\n+', spaced(item.get('desc'))):
+        h = _HEAD.match(row)
+        cur = (line_nums(h.group(1)) or cur) if h else cur
+        for s_ in [p for x in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row) for p in _by_line(x)]:
+            v = re.search(r'\b[üÜ]ber\b', s_)
+            if not v or not re.search(r'fahr|fähr|verkehr|leite|umleit', row, re.I) or re.search(r'planmäßig|regulär|normal|zurück|SEV|ersatz|\bbus', s_, re.I):
+                continue
+            z = re.search(r'\b(?:nach|zum|zur|bis)\s+(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)', s_[v.end():])
+            if z:
+                for n in line_nums(s_[:v.start()]) or cur:
+                    out.setdefault(n, z.group(1).strip(' .'))
+    return out
+
+
 def only_between(item, line_nums):
     """{'10': ['Sudenburg', 'Betriebshof Nord']} from "Die Bahnen fahren nur zwischen Sudenburg und Betriebshof Nord."""
     out = {}
@@ -379,7 +410,7 @@ def place_pos(name, text):
     for f in {flat(name), *[flat(x) for x in str(name).split('/') if len(x) > 7]}:
         i = text.find(f) if len(f) >= 3 else -1
         while i >= 0:
-            if not re.search(r'\b(?:richtung|nach|ab|bis|zum|zur|uber|über)\s+(?:zu[mr]?\s+|haltestelle\s+)?(?:[\wäöü ]{3,30}\s(?:und|bzw)\s)?$', text[:i]) and (best is None or i < best):
+            if not re.search(r'\b(?:richtung|nach|ab|bis|zum|zur|uber|über)\s+(?:zu[mr]?\s+|haltestelle\s+)?(?:[\wäöü ]{3,30}\s(?:und|bzw)\s)?(?:[\wäöü ]{2,30}/\s*)?$', text[:i]) and (best is None or i < best):
                 best = i
             i = text.find(f, i + 1)
     return best
@@ -423,7 +454,7 @@ def parts(item, line_nums):
         names = [re.sub(r'^(?:bis|nach|zum|zur|der|dem)\s+', '', x) for x in names]
         if names and all(re.match(r'[A-ZÄÖÜ]', x) for x in names):
             for n in line_nums('Linie ' + m.group('no')) if m.group('no') else cur:
-                out.setdefault(n, []).append((m.group('part').capitalize(), [names[0], names[-1]] if len(names) > 1 else names))
+                out.setdefault(n, []).append((m.group('part').capitalize(), names))
     return {n: v for n, v in out.items() if len(v) > 1}
 
 

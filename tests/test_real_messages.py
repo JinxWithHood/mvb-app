@@ -100,5 +100,29 @@ class RealMessages(unittest.TestCase):
         self.assertNotIn('Kannenstieg', gone)            # the northern half still runs there
         self.assertNotIn('Alter Markt', gone)
 
+    def test_chains_and_loops(self):
+        self.messages['kette'] = {'id': 'kette', 'title': 'Linien 1, 9 und 10: Störung an der Kastanienstr.', 'desc':
+                                  'Wir fahren so:\nLinie 1\nNord: Kannenstieg -> Bebertaler Str.-> Pettenkoferstr.\nSüd: Sudenburg -> Listemannstr. -> Agenetenstr. -> AOK -> Sudenburg\n\n'
+                                  'Linie 9\nNord: Neustädter See -> Bebertaler Str. -> Rothensee\nSüd: Reform -> S-Bahnhof Neustadt -> Agenetenstr. -> Listemannstr. -> Reform\n\n'
+                                  'Linie 10\nNord: Barleber See -> Neustädter See\nSüd: Sudenburg -> Listemannstr. -> Agenetenstr. -> Alte Neustadt'}
+        it = self.build('kette')
+        self.assertEqual(it['ends'], {'tram:1': ['Neue Neustadt, Pettenkoferstr.'], 'tram:9': ['Rothensee'], 'tram:10': ['Neustädter See', 'Alte Neustadt, Lostauer Str.']})
+        self.assertEqual(it['split']['tram:1'][1][3], ['Sudenburg', 'Listemannstr.', 'Agnetenstr.', 'AOK', 'Sudenburg'])       # the slip is put right
+        self.assertEqual([len(it['planned'][k]) for k in ('tram:1', 'tram:9', 'tram:10')], [2, 2, 2])
+        self.assertIn('Kastanienstr.', [x[0] for x in it['skipped']['tram:9']])
+        self.assertNotIn('AOK', [x[0] for x in it['skipped']['tram:1']])
+        self.assertEqual(it['pins'][0]['label'], 'Kastanienstr.')
+        self.assertEqual(it['closed'], {})
+
+    def test_new_end_on_a_foreign_way(self):
+        self.messages['weg'] = {'id': 'weg', 'title': 'Störung in Westerhüsen', 'desc': 'SEV wird geprüft\nLinie 2 fährt ab Benediktiner Str./Gesellschaftshaus über S-Bahnhof Buckau nach Leipziger Chaussee'}
+        it = self.build('weg')
+        self.assertEqual(it['ends'], {'tram:2': ['Leipziger Chaussee (Quittenweg)']})
+        self.assertIn('Raiffeisenstr.', [x[0] for x in it['served']['tram:2']])
+        gone = [x[0] for x in it['skipped']['tram:2']]
+        self.assertIn('Westerhüsen (Betriebshof)', gone)
+        self.assertNotIn('Hasselbachplatz (Tram/Bus)', gone)
+        self.assertEqual(it['pins'][0]['label'], 'Westerhüsen')
+
     def test_unclear_way_is_not_drawn(self):
         self.assertNotIn('tram:10', self.build('eiskel')['planned'])

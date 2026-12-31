@@ -349,7 +349,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         focus = list(core)
         for k, runs in detour.items():
             for r in runs:
-                whole = max(math.hypot((p[0] - mid[0]) * 111320, (p[1] - mid[1]) * 68300) for p in r) < (4600 if k in (item.get('ends') or {}) else 2200)
+                whole = max(math.hypot((p[0] - mid[0]) * 111320, (p[1] - mid[1]) * 68300) for p in r) < (9500 if k in (item.get('ends') or {}) else 2200)
                 focus += r if whole else [p for p in r if near_core(p)]
         focus += [p for runs in (item.get('cut') or {}).values() for r in runs for p in r if near_core(p, 3000 if not closed else 1250)]
         focus += [[p['lat'], p['lon']] for p in pins]

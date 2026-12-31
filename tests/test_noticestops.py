@@ -152,7 +152,7 @@ class NoticeStops(unittest.TestCase):
                 m = {'title': 'Linie 1: ' + piece * min(n, 6), 'desc': (piece * n)[:3000], 'id': 'x'}
                 t = time.time()
                 ns.closed_stops(m, stops), ns.via(m, b._line_nums), ns.new_end(m, b._line_nums), ns.parse(m, b._line_nums), ns.way_ends(m, b._line_nums)
-                ns.only_between(m, b._line_nums), ns.parts(m, b._line_nums), ns.one_way(m), ns.stretch(m), ns.ramp(m), ns.sections(m), ns.district(m, stops), b._streets_in(m), b._disruption_kind(m)
+                ns.only_between(m, b._line_nums), ns.parts(m, b._line_nums), ns.far_end(m, b._line_nums), ns.one_way(m), ns.stretch(m), ns.ramp(m), ns.sections(m), ns.district(m, stops), b._streets_in(m), b._disruption_kind(m)
                 self.assertLess(time.time() - t, 1, piece)
 
     def test_line_cut_in_two(self):

@@ -341,7 +341,8 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     rows = []
     for k, two in (it.get('split') or {}).items():
         no = (meta.get(k) or {}).get('short') or k.partition(':')[2]
-        rows += [f"**{no} {label}:** {re.sub(r' *[(](?:Tram|Bus|Tram/Bus)[)]$', '', str(home or '?'))} ↔ {end}" for label, home, end in two]
+        plain = lambda x: re.sub(r' *[(](?:Tram|Bus|Tram/Bus)[)]$', '', str(x or '?'))
+        rows += [f'**{no} {label}:** ' + (' → '.join(map(plain, chain)) if chain else f'{plain(home)} ↔ {plain(end)}') for label, home, end, chain in two]
     if rows:
         fields.append({'name': '✂️ Linie geteilt', 'value': _clip('\n'.join(rows), 1000), 'inline': False})
     rows = []

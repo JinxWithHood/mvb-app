@@ -6202,6 +6202,9 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
             pins = [{'lat': spot[0], 'lon': spot[1], 'label': f'{ramp[0]} {ramp[1]}'}]
         there = {noticestops.flat(_norm_street(st)) for st in ramp[1:]}
         found = [(st, 'other' if noticestops.flat(st) in there or any(st in _norm_street(x) for x in ramp[1:]) else r) for st, r in found]
+    at_stop = {noticestops.flat(_plain_stop(n)) for k in keys if k.startswith('tram:') for n in (lines.get(k, {}).get('stops') or {})}
+    if not re.search(r'sperr|bauarbeit|baustelle|neubau|einbahn', text, re.I):
+        found = [(st, 'other' if r == 'closed' and noticestops.flat(st) in at_stop else r) for st, r in found]
     for name, spots in noticestops.closed_stops(item, stops):     # "Hauptbahnhof gesperrt": the tracks at the stop(s)
         geo = []
         for p in spots:
@@ -6399,7 +6402,7 @@ def _via_points(names, stops, net, pins, platforms=None):
         if lat is not None:
             continue
         geo = [p for g in _street_geometry(name) or [] for p in g]
-        near = [p for p in geo if graph and graph.project(p, 25) and (not here or routesnap.dist(p, here) < 4000)]
+        near = [p for p in geo if graph and graph.project(p, 25) and (not here or routesnap.dist(p, here) < 9000)]
         before = next((p for p in reversed(out[:i]) if p), None)
         after = next((p for p in out[i + 1:] if p), None) or here
         if not near:
@@ -6623,7 +6626,7 @@ def _build_disruption_map(items, keep=True):
                 vias = noticestops.via(it, _line_nums, every)
                 newend = noticestops.new_end(it, _line_nums, every)
                 same = noticestops.same_as(it, _line_nums)
-                halves = noticestops.parts(it, _line_nums)
+                halves, away_to = noticestops.parts(it, _line_nums), noticestops.far_end(it, _line_nums)
                 pair = noticestops.only_between(it, _line_nums)
                 for n_, two in pair.items():           # "nur zwischen Sudenburg und Betriebshof Nord": one of them is the usual end
                     at_ = [x for x in noticestops.locate(two, stops) if x[1] is not None]
@@ -6635,7 +6638,7 @@ def _build_disruption_map(items, keep=True):
                 area, area_pts = noticestops.district(it, stops)
             except Exception as ex:
                 print(f"[WARN] Weg aus der Meldung: {ex}")
-                vias, newend, same, area, area_pts, halves = {}, {}, {}, '', [], {}
+                vias, newend, same, area, area_pts, halves, away_to = {}, {}, {}, '', [], {}, {}
             # no way round may lead through the problem itself, also when it is a spot or a stretch of track
             avoid = list(shut)
             if area.lower() in noticestops._STRETCH:
@@ -6672,35 +6675,64 @@ def _build_disruption_map(items, keep=True):
                         got, tips = [], [e for r in way for e in (r[0], r[-1])]
                         site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins] or area_pts
                         for label, names in halves[n_]:
-                            at_ = [[_plain_stop(x[0]), x[1], x[2]] for x in noticestops.locate(names, {**stops, **tram_stops}) if x[1] is not None]
+                            at_ = [[_plain_stop(x[0]), x[1], x[2]] for nm in names for x in noticestops.locate([nm], {**stops, **tram_stops}) if x[1] is not None]      # one by one: a loop names its end twice
                             if len(at_) != len(names):
                                 break
                             axis = 1 if label in ('Ost', 'West') else 0
                             sign = -1 if label in ('Süd', 'West') else 1
                             tip = max(tips, key=lambda e: sign * e[axis])
-                            if len(at_) == 2:          # the one near an end of the line is the usual end
-                                at_.sort(key=lambda x: min(routesnap.dist(x[1:3], e) for e in tips))
-                                if min(routesnap.dist(at_[0][1:3], e) for e in tips) < 900:
+                            to_tip = lambda x: min(routesnap.dist(x[1:3], e) for e in tips)
+                            back = len(at_) > 2 and routesnap.dist(at_[0][1:3], at_[-1][1:3]) < 300      # "Sudenburg -> … -> Sudenburg"
+                            chain = [nm if ', ' in x[0] else x[0] for nm, x in zip(names, at_)]
+                            if len(at_) > 1:           # the one near an end of the line is the usual end
+                                if not back and to_tip(at_[-1]) < to_tip(at_[0]) and to_tip(at_[0]) > 900:
+                                    at_, chain = at_[::-1], chain[::-1]
+                                if to_tip(at_[0]) < 1200:
                                     tip = min(tips, key=lambda e: routesnap.dist(at_[0][1:3], e))
-                            end = _right_platform(at_[-1], platforms, way)
-                            res = plannedway.part(routesnap.tram_graph(net), way, site, tip, end[1:3], avoid)
+                                    at_ = at_[1:]
+                            if back:
+                                at_ = at_[:-1]
+                            res = plannedway.part(routesnap.tram_graph(net), way, site, tip, [_all_platforms(x[0], x[1:3], platforms) for x in at_], back)
                             if res:
                                 home = min(known.items(), key=lambda t: routesnap.dist(t[1], tip), default=(None, None))[0]
-                                got.append((label, home, end, res))
+                                got.append((label, home, _right_platform(at_[-1], platforms, res[0] or way), res, back, chain))
                         if len(got) == 2 and len(halves[n_]) == 2:
                             mid = plannedway.gap(way, got[0][3][1], got[1][3][1])
                             runs = [r for g in got for r in g[3][0]]
                             if runs:
                                 planned[k] = runs
                                 served[k] = plannedway.along(runs, way, platforms)
-                            cut[k], ends[k] = [_thin(mid)], [g[2][0] for g in got]
-                            split[k] = [[g[0], g[1], g[2][0]] for g in got]
+                            cut[k], ends[k] = [_thin(mid)], [g[2][0] for g in got if not g[4]]
+                            split[k] = [[g[0], g[1], g[2][0], g[5] if g[4] or len(g[5]) > 2 else []] for g in got]
                             segs = list(zip(mid, mid[1:]))
                             skipped[k] = sorted(([n, *p] for n, p in known.items() if min(routesnap._seg_dist(p, a, b) for a, b in segs) < 75
-                                                 and all(routesnap.dist(p, g[2][1:3]) > 90 and routesnap.dist(p, g[3][1]) > 60 for g in got)),
+                                                 and all(routesnap.dist(p, g[2][1:3]) > 90 and routesnap.dist(p, g[3][1]) > 60 for g in got) and all(n != x for g in got for x in g[5])),
                                                 key=lambda x: min(range(len(mid)), key=lambda i: routesnap.dist(x[1:], mid[i])))
                             derived.append(k)
-                            named = [{'name': g[2][0], 'lat': g[2][1], 'lon': g[2][2]} for g in got if all(n['name'] != g[2][0] for n in named)] + named
+                            named = [{'name': g[2][0], 'lat': g[2][1], 'lon': g[2][2]} for g in got if not g[4] and all(n['name'] != g[2][0] for n in named)] + named
+                        continue
+                    goal_ = next((x for x in noticestops.locate([away_to[n_]], {**stops, **tram_stops}) if x[1] is not None), None) if n_ in away_to and not listed and all(noticestops.flat(v) != noticestops.flat(away_to[n_]) for v in vias.get(n_) or []) else None
+                    if goal_ and min(routesnap._seg_dist(goal_[1:3], a, b) for r in way for a, b in zip(r, r[1:])) > 400:
+                        # "ab … über … nach Leipziger Chaussee": another end, on a foreign way
+                        via_ = noticestops.locate(vias.get(n_) or [], stops)
+                        pts_ = over if over and len(over) == len(via_) else []
+                        pts_ = [(o['street'] if isinstance(o, dict) else o if isinstance(o[0], (list, tuple)) else [o]) for o in pts_]
+                        start = next((x for x in noticestops.locate([(noticestops.way_ends(it, _line_nums).get(n_) or ('',))[0] or ''], stops) if x[1] is not None), None)
+                        spot_ = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins] or area_pts
+                        lead = start[1:3] if start else (pts_[0][0] if pts_ else goal_[1:3])
+                        res = plannedway.away(routesnap.tram_graph(net), way, spot_, lead, [*pts_, _all_platforms(goal_[0], goal_[1:3], platforms)]) if spot_ and (pts_ or not vias.get(n_)) else None
+                        if res:
+                            runs, lost = res
+                            planned[k], cut[k], ends[k] = runs, [_thin(lost)], [_plain_stop(goal_[0])]
+                            served[k] = plannedway.along(runs, way, platforms)
+                            segs = list(zip(lost, lost[1:]))
+                            skipped[k] = sorted(([n, *p] for n, p in known.items() if min(routesnap._seg_dist(p, a, b) for a, b in segs) < 75 and routesnap.dist(p, lost[0]) > 90),
+                                                key=lambda x: min(range(len(lost)), key=lambda i: routesnap.dist(x[1:], lost[i])))
+                            derived.append(k)
+                            twin = lambda nm: ends[k][0].startswith(_plain_stop(nm) + ' (')      # the stop on the line beside the loop
+                            served[k] = [x for x in served[k] if not twin(x[0])]
+                            named = [n for n in named if n['name'] != ends[k][0] and not twin(n['name'])]
+                            named.insert(0, {'name': ends[k][0], 'lat': goal_[1], 'lon': goal_[2]})
                         continue
                     if not over and newend.get(n_) and not listed:
                         targets = [e for e in noticestops.locate(newend[n_], {**stops, **tram_stops}) if e[1] is not None]

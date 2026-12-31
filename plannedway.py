@@ -4,6 +4,7 @@ Von Halt zu Halt entlang der echten Gleise (OpenStreetMap), an beiden Enden bis 
 Lässt sich ein Stück nicht sicher finden, gibt es für diese Linie keinen Weg – geraten wird nicht.
 """
 import copy
+import itertools
 
 import routesnap as rs
 
@@ -123,24 +124,84 @@ def new_end(graph, normal, target, site, shut=()):
     return (runs, cut) if cut else ([], [])
 
 
-def part(graph, normal, site, tip, target, shut=()):
-    """One half of a line that is cut in two: from its end (tip) up to target, on this side of the problem.
-    -> (runs off the normal way, [lat, lon] where it leaves or ends on the normal way) or None"""
-    if not graph or not site:
+def part(graph, normal, site, tip, places, back=False):
+    """One half of a line that is cut in two: from its end (tip) over places ([[lat, lon], …] = the platforms of a stop) to
+    the last of them, or with back=True home again (a loop). -> (runs off the normal way, [lat, lon] on the normal
+    way where the half gets closest to the problem) or None"""
+    if not graph or not site or not places:
         return None
-    sides = [p for r in normal for pair in _sides([r], site) for p in pair if len(p) > 3]
-    side = min((s for s in sides), key=lambda s: min(rs.dist(s[0], tip), rs.dist(s[-1], tip)), default=None)
+    side = min((p for r in normal for pair in _sides([r], site) for p in pair if len(p) > 3),
+               key=lambda s: min(rs.dist(s[0], tip), rs.dist(s[-1], tip)), default=None)
     if not side or min(rs.dist(side[0], tip), rs.dist(side[-1], tip)) > 1500:
         return None
-    segs = list(zip(side, side[1:]))
-    if min(rs._seg_dist(target, a, b) for a, b in segs) < 80:
-        w = _nearest(_finder(graph, ()), target, [q for q in side if rs.dist(q, target) < 250]) if min(rs._seg_dist(target, a, b) for a, b in segs) > 20 else None
-        return [], w[-1] if w and _len(w) < 300 else min(side, key=lambda q: rs.dist(q, target))
-    w = _nearest(_finder(graph, shut), target, side)
-    runs = _off_runs(w[::-1], [(a, b) for r in normal for a, b in zip(r, r[1:])])[-1:] if w else []
-    if not runs or rs.dist(runs[0][-1], target) > 150:
+    if rs.dist(side[0], tip) > rs.dist(side[-1], tip):
+        side = side[::-1]                              # from the end of the line towards the problem
+    segs, all_ = list(zip(side, side[1:])), [(a, b) for r in normal for a, b in zip(r, r[1:])]
+    off = lambda p, ss=segs: min(rs._seg_dist(p, a, b) for a, b in ss)
+    at = lambda p: min(range(len(side)), key=lambda n: rs.dist(side[n], p))
+    path = _finder(graph, (), far=True)
+    if len(places) == 1 and not back and min(off(p) for p in places[0]) < 80:       # turns at a stop of its own way
+        p = min(places[0], key=off)
+        w = _nearest(path, p, [q for q in side if rs.dist(q, p) < 250]) if off(p) > 20 else None
+        return [], w[-1] if w and _len(w) < 300 else side[at(p)]
+    best = None
+    for pick in itertools.islice(itertools.product(*[ps[:3] for ps in places]), 60):
+        way = []
+        if off(pick[0]) > 60:
+            h = _nearest(path, pick[0], side)
+            if not h:
+                continue
+            way = _first_touch(h, side[::-1], graph)[::-1]
+        for a, b in zip(pick, pick[1:]):
+            w = path(a, b)
+            if not w:
+                way = None
+                break
+            way = way + w if not way else way + w[1:]
+        if not way:
+            continue
+        if back and off(pick[-1]) > 60:
+            t = _nearest(path, pick[-1], side)
+            if not t:
+                continue
+            way = way + _first_touch(t, side[::-1], graph)[1:]
+        cost = _len(way) + 2000 * sum(1 for p in pick[:-1] if _spur(way, min(range(len(way)), key=lambda n: rs.dist(way[n], p))))
+        if best is None or cost < best[0]:
+            best = (cost, way)
+    if not best:
         return None
-    return runs, runs[0][0]
+    runs = _off_runs(best[1], all_)
+    if not runs and not any(off(p) < 80 for p in places[-1]):
+        return None
+    out = max([at(q) for q in best[1] if off(q) < 25] or [0])
+    return runs, side[out]
+
+
+def away(graph, normal, site, lead, places):
+    """The line leaves its way for good: over places to the last of them, on the side of the problem where lead lies.
+    -> (runs, the rest of the normal way that is not served) or None"""
+    best = None
+    for r in normal:
+        for pair in _sides([r], site):
+            for a, b in (pair, pair[::-1]):
+                if len(a) < 4:
+                    continue
+                gap_ = min(rs.dist(q, lead) for q in a)
+                if best is None or (round(gap_ / 100), -_len(a)) < best[0]:
+                    best = ((round(gap_ / 100), -_len(a)), r, a, b)
+    if not best:
+        return None
+    _, r, side, _ = best
+    d = _dense(r)
+    s = min(range(len(d)), key=lambda n: min(rs.dist(d[n], x) for x in site))
+    m = min(range(len(d)), key=lambda n: rs.dist(d[n], side[len(side) // 2]))
+    if m > s:
+        d = d[::-1]                                    # now: from the served end of the line outwards
+    got = part(graph, [d], site, d[0], places)
+    if not got or not got[0]:
+        return None
+    i = min(range(len(d)), key=lambda n: rs.dist(d[n], got[0][-1][0]))
+    return got[0], d[i:]
 
 
 def gap(normal, one, two):
@@ -234,10 +295,10 @@ def _finder(graph, shut, far=False):
         # through the closed street? (just touching its end is fine)
         if p and not through(p):
             return p
-        if not shut or (not p and not far):
+        if not p and not far:
             return None
         if blocked[0] is None:                         # then the long way round it
-            blocked[0] = {(u, v) for u, v in graph.segs if near(graph.pts[u], graph.pts[v])}
+            blocked[0] = {(u, v) for u, v in graph.segs if near(graph.pts[u], graph.pts[v])} if shut else set()
         p = rs.path_around(graph, a, b, blocked[0], 8000)
         p = _dense([list(q) for q in p]) if p and len(p) > 1 else None
         return p if p and not through(p) else None
