@@ -101,6 +101,16 @@ DELAY = re.compile(r'\b(?:verzögerung|verspätung|behinderung|fahrzeitverlänge
 WHOLE_NET = re.compile(r'\balle\w*\s+(?:straßenbahn|tram|bus)?-?\s*linien\b[^.!?\n]{0,30}\b(?:stadtgebiet|liniennetz|netz|magdeburg)|\b(?:im|ins)\s+(?:gesamten?|ganzen?)\s+(?:stadtgebiet|liniennetz|netz)', re.I)
 
 
+_MORE_THAN_SLOW = re.compile(r'sperr|umleit|umgeleitet|umgelenkt|umfahr|ersatz|\bsev\b|entf[aä]ll|ausfall|ausfäll|unterbroch|unterbrech|eingestellt|befahrbar|passierbar|'
+                             r'nicht\s+(?:bedient|angefahren|möglich)|blockier|verlegt|nur\s+bis|pendel', re.I)
+
+
+def only_slow(item):
+    """Building work, an accident …, but the trams still run: "es kann zu Verzögerungen kommen" and nothing about a closure."""
+    t = f"{item.get('title') or ''}. {item.get('desc') or ''}"
+    return bool(DELAY.search(t)) and not _MORE_THAN_SLOW.search(t)
+
+
 def sections(item):
     """[(name, [stops])]: a part of a street that is only known by its nickname."""
     t = f"{item.get('title') or ''}. {item.get('desc') or ''}"

@@ -36,6 +36,10 @@ KIND_LABEL = {
 }
 
 
+def kind_name(item):
+    return KIND_LABEL.get(item.get('kind') or 'other', 'Störung')
+
+
 # ---------------------------------------------------------------- projection (Web Mercator, like the tiles)
 def _wpx(lat, lon, z):
     s = TILE * (2 ** z)
@@ -576,14 +580,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                         d.polygon([tip(11.5, 0), tip(9, 2.45), tip(3.5, math.pi), tip(9, -2.45)], fill=INK + (255,))
 
     # it only takes longer here: an amber glow, the line itself stays visible (nothing is closed)
-    for run in slow:
-        for r in proj(run):
-            glow = Image.new('RGBA', over.size, (0, 0, 0, 0))
-            g = ImageDraw.Draw(glow)
-            _line(g, r, AMBER + (255,), 27 * SS)
-            _line(g, r, (255, 255, 255, 255), 18 * SS)
-            _line(g, r, (0, 0, 0, 0), 11 * SS)
-            over.alpha_composite(glow)
+    if slow:
+        glow = Image.new('RGBA', over.size, (0, 0, 0, 0))
+        g = ImageDraw.Draw(glow)
+        for col, wd in ((AMBER + (255,), 27), ((255, 255, 255, 255), 18), ((0, 0, 0, 0), 11)):
+            for run in slow:
+                for r in proj(run):
+                    _line(g, r, col, wd * SS)
+        over.alpha_composite(glow)
 
     # the closed part: a red band with a dotted core
     cl_runs = _one_track([r for run in closed for r in proj(run)], [r for *_, rs_ in aff for r in rs_], max(26 / mpp, 9 * SS))
@@ -696,7 +700,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 break
     for street, runs in (item.get('slow') or {}).items():
         x, y = _mid([px(p) for p in max(runs, key=len)])
-        text = f'Verzögerungen {street}'
+        text = f'Verzögerungen {street}' if item.get('kind') == 'delay' else f'{kind_name(item)} {street}'
         tw = d.textlength(text, font=f_lab) / 2 + 12 * SS
         side = tw / SS + 26
         for dx, dy in ((side, 0), (-side, 0), (side, 34), (-side, 34), (side, -34), (-side, -34), (side, 70), (-side, 70), (0, 60), (0, -90)):

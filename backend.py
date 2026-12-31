@@ -6198,7 +6198,7 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
             pins = pins or [{'lat': m[0], 'lon': m[1], 'label': name}]
             found = [(st, r) for st, r in found if not name.lower().startswith(st.lower())]
     for street, role in found:
-        if role != 'closed':
+        if role != 'closed' or noticestops.only_slow(item):       # "Bauarbeiten, es kann zu Verzögerungen kommen": open
             continue
         geo = [g for g in (geocode(street) or []) if g]
         if not geo:
@@ -6410,9 +6410,23 @@ def _section_geometry(names, stops, net):
     return [way[6:-6]] if len(way) > 20 else []
 
 
-def _slow_stretch(item, lines, keys):
+def _slow_stretch(item, lines, keys, named=()):
     """{street: [track in it]} for "Verzögerungen auf der …straße": the trams' way inside the named street."""
-    for street, role in _streets_in(item):
+    trams = [w for k, e in lines.items() if k.startswith('tram:') and not _dfeed.is_night(k) and (not keys or k in keys)
+             for w in plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])]
+    streets = _streets_in(item)
+    for n in named:                                    # "am Jerichower Platz", "Haltestelle Arenen": the tracks at the stop
+        if any(noticestops.flat(n['name']) != noticestops.flat(st) for st, r in streets if r != 'detour'):
+            continue
+        at, runs = [n['lat'], n['lon']], []
+        for w in trams:
+            run = [p for p in plannedway._dense(w) if routesnap.dist(p, at) < 160]
+            if len(run) > 6 and min(routesnap.dist(p, at) for p in run) < 60 and \
+                    not any(max(min(routesnap.dist(p, q) for q in r) for p in run) < 25 for r in runs):
+                runs.append(_thin(run, 15))
+        if runs:
+            return {n['name']: runs}
+    for street, role in streets:
         geo = [g for g in (_street_geometry(street) or []) if len(g) > 1] if role != 'detour' else []
         if not geo:
             continue
@@ -6473,14 +6487,16 @@ def _build_disruption_map(items, keep=True):
         # nothing closed, it only takes longer: where exactly
         slow, words = {}, f"{it.get('title')}. {it.get('desc')}"
         whole = bool(not keys and noticestops.WHOLE_NET.search(words))
-        if not done and not closed and _disruption_kind(it) == 'delay':
+        if not done and not closed and (_disruption_kind(it) == 'delay' or noticestops.only_slow(it)) \
+                and not noticestops.new_end(it, _line_nums) and not noticestops.via(it, _line_nums):
             try:
-                slow = _slow_stretch(it, lines, keys)
+                slow = _slow_stretch(it, lines, keys, named)
             except Exception as ex:
                 print(f"[WARN] Verzögerung auf Karte: {ex}")
             if slow:
                 name, runs = next(iter(slow.items()))
                 m = plannedway._mid_of(runs[:1])[0]
+                m = next(([n['lat'], n['lon']] for n in named if n['name'] == name), m)
                 pins = [{'lat': m[0], 'lon': m[1], 'label': name}]
                 if not keys and (whole or noticestops.ALL_LINES.search(words)):
                     keys = [k for k, e in sorted(lines.items(), key=lambda t: int(re.sub(r'\D', '', t[0]) or 0)) if k.startswith('tram:') and not _dfeed.is_night(k)
@@ -6886,7 +6902,7 @@ def bot_test():
             'Ort': ', '.join(dict.fromkeys([*it['closed'], *[p['label'] for p in it['pins'] if p.get('label')]])) or '–',
             'Fährt dort auch': short(it['also']),
             'Weg gefunden': short([k for k in it['lines'] if it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k)]),
-            'Ohne neuen Weg': '–' if it['kind'] == 'delay' else short([k for k in trams if not (it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k))]),
+            'Ohne neuen Weg': '–' if it['kind'] == 'delay' or it.get('slow') else short([k for k in trams if not (it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k))]),
         }
         return jsonify({'content': msg['content'], 'embed': msg['embed'], 'png': png, 'posted': posted, 'understood': understood})
     except Exception as ex:

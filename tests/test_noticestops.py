@@ -109,6 +109,13 @@ class NoticeStops(unittest.TestCase):
             self.assertEqual(ns.new_end({'title': 'Linie 1: Unfall', 'desc': d}, b._line_nums), {'1': ['Neustädter See']}, d)
         self.assertEqual(ns.new_end({'title': 'Linie 1: Unfall', 'desc': 'Linie 1 wird über Listemannstr. umgeleitet.'}, b._line_nums), {})
 
+    def test_building_work_without_closure(self):
+        f = lambda d: ns.only_slow({'title': 'Linie 5 & 6: Gleisbauarbeiten', 'desc': d})
+        self.assertTrue(f('Am Jerichower Platz finden Gleisbauarbeiten statt, deshalb kann es zu Verzögerungen kommen.'))
+        self.assertFalse(f('Der Jerichower Platz ist gesperrt, es kommt zu Verzögerungen.'))
+        self.assertFalse(f('Die Haltestelle entfällt, es kommt zu Verspätungen.'))
+        self.assertFalse(f('Am Jerichower Platz finden Gleisbauarbeiten statt.'))
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}
