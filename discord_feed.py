@@ -41,6 +41,18 @@ def _norm_desc(t):
     return re.sub(r'\s+', '', (t or '')).lower()
 
 
+def _changed(old, new):
+    """Did the text really change? A text that is only cut off ("… Weiterlesen"), or is complete
+    again after that, is the same message."""
+    a, b = _norm_desc(old), _norm_desc(new)
+    if a == b:
+        return False
+    cut = lambda t: re.sub(r'(?:\[?…\]?|\.\.\.)?weiterlesen.*$', '', t)
+    if cut(b) != b or len(b) < len(a):
+        return not a.startswith(cut(b))
+    return not (cut(a) != a and b.startswith(cut(a)))
+
+
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
@@ -127,7 +139,7 @@ class Feed:
                     self._add('done', it, now)
                 elif not done and rec['done']:         # "erledigt" was taken back
                     self._add('new', it, now)
-                elif not done and _norm_desc(it.get('desc')) != _norm_desc(rec.get('desc')) and now - rec.get('upd', 0) > UPDATE_GAP:
+                elif not done and _changed(rec.get('desc'), it.get('desc')) and now - rec.get('upd', 0) > UPDATE_GAP:
                     self._add('update', it, now)
                     rec['upd'] = now
                 elif not done and it.get('detour') and not (rec.get('item') or {}).get('detour') and not rec.get('way'):

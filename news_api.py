@@ -10,7 +10,7 @@ import html
 import re
 import time
 import traceback
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 import pytz
 import requests
@@ -19,6 +19,44 @@ from flask import Blueprint, jsonify, request
 
 bp = Blueprint('news_api', __name__)
 local_tz = pytz.timezone("Europe/Berlin")
+
+
+# Older messages are cut on the front page ("… folgende Linienführung: Weiterlesen"): the rest - which
+# line goes where, which stops are left out - is only on the message's own page.
+_MORE = re.compile(r'\s*(?:\[?…\]?|\.\.\.)?\s*Weiterlesen\b.*$', re.I | re.S)
+_full_cache = {}        # url -> (time, text)
+FULL_AGE = 600
+
+
+def _full_text(article, content_div, teaser, headers):
+    link = (content_div.find('a', class_='more-link', href=True)
+            or next((a for a in content_div.find_all('a', href=True) if 'weiterlesen' in a.get_text().lower()), None))
+    if not link:
+        title = article.find(['h1', 'h2', 'h3'], class_='entry-title')
+        link = title.find('a', href=True) if title else None
+    url = urljoin('https://mvb-verkehrsmelder.de/', link['href']).split('#')[0] if link else ''
+    short = _MORE.sub('', teaser).strip()
+    if urlparse(url).scheme != 'https' or urlparse(url).hostname not in ('mvb-verkehrsmelder.de', 'www.mvb-verkehrsmelder.de'):
+        return short
+    ts, text = _full_cache.get(url, (0, ''))
+    if time.time() - ts > FULL_AGE:
+        try:
+            r = requests.get(url, headers=headers, timeout=8)
+            r.raise_for_status()
+            r.encoding = 'utf-8'
+            div = BeautifulSoup(r.text, 'html.parser').find('div', class_='entry-content')
+            new = noticestops.spaced("\n".join(p.get_text(strip=True) for p in div.find_all('p'))) if div else ''
+            if len(new) >= len(short):
+                text = new
+        except Exception as ex:                        # keep the last good text, try again in a minute
+            print(f"[WARN] Verkehrsmelder, ganze Meldung: {ex}")
+            ts = time.time() - FULL_AGE + 60
+        else:
+            ts = time.time()
+        if len(_full_cache) > 60:
+            _full_cache.clear()
+        _full_cache[url] = (ts, text)
+    return text or short
 
 
 # -------------------------------------------------------------------
@@ -58,6 +96,8 @@ def get_disruptions():
             if content_div:
                 paragraphs = content_div.find_all('p')
                 desc = noticestops.spaced("\n".join(p.get_text(strip=True) for p in paragraphs))
+                if _MORE.search(desc) or content_div.find('a', class_='more-link'):
+                    desc = _full_text(article, content_div, desc, headers)
 
             # Extract affected lines from category tags
             lines = []
