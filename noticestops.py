@@ -119,3 +119,35 @@ def one_way(item):
         m = re.search(r'(?:Fahrt)?richtung\s+([A-ZÄÖÜ][\wäöüß./ -]{2,30}?)(?=[,.;:]|\s+(?:ist|sind|wird|werden|kommt|gesperrt|nicht)\b|$)', t)
         return f'Richtung {m.group(1).strip()}' if m else 'nur eine Richtung'
     return ''
+
+
+_END = re.compile(r'\b(?:fahren|fährt|verkehrt|verkehren|enden|endet|wenden|wendet)\b(?P<mid>[^.!?]{0,40}?)\b(?:bis|zum|zur|nach|an\s+der|am|in)\s+'
+                  r'(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s*/\s*[A-ZÄÖÜ][\wäöüß.-]*|\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
+
+
+def new_end(item, line_nums):
+    """{'4': 'Messegelände'} from "Wir fahren zum Messegelände." / "verkehren nur bis Buckau (Wasserwerk)"."""
+    out, cur = {}, line_nums(item.get('title'))
+    for row in re.split(r'\n+', spaced(item.get('desc'))):
+        h = _HEAD.match(row)
+        if h:
+            cur = line_nums(h.group(1)) or cur
+        for sent in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row):
+            if re.search(r'\b(?:über|zwischen|wieder|planmäßig|regulär|normal\w*)\b', sent, re.I):
+                continue
+            m = _END.search(sent)
+            if m:
+                for n in line_nums(sent[:m.start()]) or cur:
+                    out.setdefault(n, m.group('to').strip(' .'))
+    return out
+
+
+def district(item, stops):
+    """Points of the part of town a message names ("Falschparker in Cracau"): stops called "Cracau, …"."""
+    for text in (item.get('title'), item.get('desc')):
+        for m in re.finditer(r'\bin\s+(?:der\s+|dem\s+)?([A-ZÄÖÜ][a-zäöüß]{3,}(?:\s[A-ZÄÖÜ][a-zäöüß]{3,})?)', text or ''):
+            for name in (m.group(1), m.group(1).split()[0]):
+                got = [[p[0], p[1]] for n, p in stops.items() if re.match(re.escape(name) + r'(?:\s*[,/(]|$)', str(n))]
+                if got:
+                    return name, got
+    return '', []

@@ -18,6 +18,42 @@ def _dense(pl, step=15):
     return out + [list(pl[-1])] if pl else []
 
 
+def along(runs, normal, stops):
+    """Stops on the way round (not on the normal way), in the order they are passed."""
+    way = [p for r in runs for p in _dense(r)]
+    segs = [(a, b) for r in normal for a, b in zip(r, r[1:])]
+    out = []
+    for n, p in stops.items():
+        i = min(range(len(way)), key=lambda n_: rs.dist(way[n_], p)) if way else None
+        if i is not None and rs.dist(way[i], p) < 45 and min(rs._seg_dist(p, a, b) for a, b in segs) > 60:
+            out.append((i, [n, p[0], p[1]]))
+    return [x for _, x in sorted(out, key=lambda t: t[0])]
+
+
+def new_end(graph, normal, target, site):
+    """The line ends somewhere else. -> (runs from the normal way to the new end, cut: the part of the
+    normal way beyond the turning point, on the side where the problem (site) is)"""
+    segs = [(a, b) for r in normal for a, b in zip(r, r[1:])]
+    if not graph or not segs or not site:
+        return [], []
+    runs, leave = [], list(target)
+    if min(rs._seg_dist(target, a, b) for a, b in segs) > 80:
+        runs = plan(graph, normal, [target], [])       # there and back: only the way there counts
+        runs = [r[:1 + min(range(len(r)), key=lambda i: rs.dist(r[i], target))] for r in runs[:1]]
+        if not runs or len(runs[0]) < 2:
+            return [], []
+        leave = runs[0][0]
+    cut = []
+    for r in normal:
+        d = _dense(r)
+        i = min(range(len(d)), key=lambda n: rs.dist(d[n], leave))
+        j, s = min(((n, s) for s in site for n in range(len(d))), key=lambda t: rs.dist(d[t[0]], t[1]))
+        if rs.dist(d[i], leave) > 90 or rs.dist(d[j], s) > 700 or abs(i - j) < 8:
+            continue
+        cut.append(d[i:] if j > i else d[:i + 1][::-1])
+    return (runs, cut) if cut else ([], [])
+
+
 def bypassed(normal, runs, stops):
     """Stops of the normal way between leaving and coming back: {name: [lat, lon]} -> [[name, lat, lon], …]"""
     out = {}

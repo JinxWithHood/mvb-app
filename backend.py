@@ -6102,6 +6102,7 @@ def _clip_near(polys, anchors, limit):
 _DISR_KINDS = (
     ('accident', re.compile(r'\bunfall\b|\bunfalls\b|verkehrsunfall|kollision|zusammensto', re.I)),
     ('police', re.compile(r'polizei|feuerwehr|rettungs|notarzt|personenschaden|bombenentschärfung|evakuierung', re.I)),
+    ('parked', re.compile(r'falschpark|falsch geparkt|zugeparkt|parkende', re.I)),
     ('construction', re.compile(r'bauarbeit|baustelle|bauma|gleisbau|gleisarbeit|straßenbau|sanierung|kanalarbeit', re.I)),
     ('event', re.compile(r'veranstaltung|demonstration|\bdemo\b|versammlung|\blauf\b|stadtlauf|marathon|umzug|festival|weihnachtsmarkt|konzert|heimspiel|fußballspiel', re.I)),
     ('defect', re.compile(r'fahrzeugstörung|technik|technisch|fahrzeugmangel|fahrzeugausfall|werkstatt|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt|havarie|rohrbruch', re.I)),
@@ -6355,15 +6356,19 @@ def _build_disruption_map(items):
                         into[k] = noticestops.locate(both[what], stops)
         except Exception as ex:
             print(f"[WARN] Halte aus der Meldung: {ex}")
-        planned, oneway, derived = {}, '', []
-        if not done and (closed or pins):              # the way round as the message tells it, until the live timetable shows one
+        planned, oneway, derived, cut, ends = {}, '', [], {}, {}
+        if not done:              # the way round as the message tells it, until the live timetable shows one
             shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
             try:
                 oneway = noticestops.one_way(it)
                 vias = noticestops.via(it, _line_nums)
+                newend = noticestops.new_end(it, _line_nums)
+                area, area_pts = noticestops.district(it, stops)
             except Exception as ex:
                 print(f"[WARN] Weg aus der Meldung: {ex}")
-                vias = {}
+                vias, newend, area, area_pts = {}, {}, '', []
+            tram_stops = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for kk, e in lines.items() if kk.startswith('tram:')
+                          for n, p in (e.get('stops') or {}).items()}
             for k in keys:
                 if not k.startswith('tram:') or detour.get(k):
                     continue
@@ -6376,19 +6381,45 @@ def _build_disruption_map(items):
                         over = [x[1:3] for x in listed if x[1] is not None and x[0] not in sometimes.get(k, ())]
                     else:
                         over = _via_points(vias.get(k.split(':', 1)[1]) or [], stops, net, pins)
+                    known = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for n, p in (lines.get(k, {}).get('stops') or {}).items()}
+                    if not over and newend.get(k.split(':', 1)[1]) and not listed:
+                        end = noticestops.locate([newend[k.split(':', 1)[1]]], {**stops, **tram_stops})[0]
+                        site = [[p['lat'], p['lon']] for p in pins if p['label'] != end[0]] or [p for rs_ in shut for p in rs_] or area_pts
+                        runs, gone = plannedway.new_end(routesnap.tram_graph(net), way, end[1:3], site) if end[1] is not None else ([], [])
+                        if not gone:
+                            continue
+                        end[0] = re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', end[0], flags=re.I)
+                        cut[k], ends[k] = [_thin(g) for g in gone], end[0]
+                        if runs:
+                            planned[k] = runs
+                            served[k] = plannedway.along(runs, way, tram_stops)
+                        segs = [(a, b) for g in gone for a, b in zip(g, g[1:])]
+                        skipped[k] = sorted(([n, *p] for n, p in known.items() if min(routesnap._seg_dist(p, a, b) for a, b in segs) < 75
+                                             and routesnap.dist(p, gone[0][0]) > 90), key=lambda x: routesnap.dist(x[1:], gone[0][0]))
+                        derived.append(k)
+                        if all(n['name'] != end[0] for n in named):
+                            named = [{'name': end[0], 'lat': end[1], 'lon': end[2]}] + named
+                        if not pins:                   # only the part of town is known: the middle of the closed stretch
+                            m = gone[0][len(gone[0]) // 2]
+                            pins = [{'lat': m[0], 'lon': m[1], 'label': area}]
+                        continue
                     runs = plannedway.plan(routesnap.tram_graph(net), way, over, shut) if over else []
                     if not runs:
                         continue
                     planned[k] = runs
+                    if not listed:
+                        extra = plannedway.along(runs, way, tram_stops)
+                        if extra:
+                            served[k] = extra
+                            derived.append(k)
                     if not skipped.get(k):
-                        known = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for n, p in (lines.get(k, {}).get('stops') or {}).items()}
                         gone = plannedway.bypassed(way, runs, known)
                         if gone:
                             skipped[k] = gone
                             derived.append(k)
                 except Exception as ex:
                     print(f"[WARN] Geplanter Weg {k}: {ex}")
-        out.append({'planned': planned, 'oneway': oneway, 'derived': derived, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        out.append({'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),

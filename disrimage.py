@@ -30,6 +30,7 @@ MUTED = (100, 110, 122)
 CARD = (255, 255, 255)
 
 KIND_LABEL = {
+    'parked': 'Falschparker',
     'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
     'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung',
 }
@@ -339,7 +340,9 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
         def near_core(p, m=1250):
             return math.hypot((p[0] - mid[0]) * 111320, (p[1] - mid[1]) * 111320 * math.cos(math.radians(mid[0]))) < m
-        focus = core + [p for runs in detour.values() for r in runs for p in r if near_core(p)]
+        reach = 3000 if item.get('cut') else 1250      # a new end of the line: show the way there
+        focus = core + [p for runs in detour.values() for r in runs for p in r if near_core(p, reach)]
+        focus += [p for runs in (item.get('cut') or {}).values() for r in runs for p in r if near_core(p, reach)]
         if not closed:
             focus += [[q['lat'], q['lon']] for q in named if near_core([q['lat'], q['lon']])]
     else:
@@ -426,9 +429,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
     # announced: show it as it will be - the stretch between leaving and coming back is not used then
     # (one direction only: the other one still runs there, so it stays in the line's colour)
+    for k, gone_ in (item.get('cut') or {}).items():
+        if k in lcol and not (item.get('detour') or {}).get(k):
+            off[k] = _Grid(6 * SS)
+            for r in gone_:
+                off[k].add(_dots([px(p) for p in r], 3 * SS)[4:], k)
     if told and not oneway:
         for k, l, c, w, runs in aff:
-            if k not in told:
+            if k not in told or k in off:
                 continue
             gone = _Grid(6 * SS)
             for run in detour.get(k) or []:
@@ -603,6 +611,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     for k in lcol:
         for t in (item.get('skipped') or {}).get(k) or []:
             lacks.setdefault(_clean_stop(t[0]), []).append(k)
+    for k, n in (item.get('ends') or {}).items():
+        partly[_clean_stop(n)] = 'Endstation'
     for n in sv:                                       # extra stop for one line, left out by another
         if lacks.get(n):
             partly[n] = 'ohne ' + ', '.join(str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1]) for k in lacks[n])

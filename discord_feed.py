@@ -19,9 +19,9 @@ KEEP_SENT = 24 * 3600
 MISSING_ROUNDS = 2     # a message must be gone this many looks in a row before it counts as over
 UPDATE_GAP = 30 * 60   # at most one "aktualisiert" per message and half hour
 
-EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': '🎪', 'defect': '⚠️',
+EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': '🎪', 'defect': '⚠️', 'parked': '🚗',
          'weather': '🌩️', 'other': '⚠️'}
-KIND_LABEL = {'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
+KIND_LABEL = {'accident': 'Unfall', 'parked': 'Falschparker', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
               'event': 'Veranstaltung', 'defect': 'Technische Störung', 'weather': 'Unwetter', 'other': 'Störung'}
 RED, AMBER, GREEN, BLUE = 0xDC2626, 0xF59E0B, 0x16A34A, 0x2563EB
 
@@ -77,7 +77,7 @@ def day_item(item):
     if len(day) == len(lines):
         return item
     out = dict(item, lines=day, title=_day_list(item.get('title')) or item.get('title'))
-    for f in ('served', 'skipped', 'detour', 'planned'):
+    for f in ('served', 'skipped', 'detour', 'planned', 'cut', 'ends'):
         if item.get(f):
             out[f] = {k: v for k, v in item[f].items() if not is_night(k)}
     rows, drop = [], False
@@ -107,7 +107,7 @@ def _changed(old, new):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'derived', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -330,8 +330,11 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         span = ' '.join(([f"ab {de(it['from'])}"] if it.get('from') and not it.get('until') else [f"{de(it['from'])}"] if it.get('from') else [])
                         + ([f"bis {de(it['until'])}"] if it.get('until') else []))
         fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
+    for k, end in (it.get('ends') or {}).items():
+        fields.append({'name': '🏁 Neue Endstation', 'value': f"**{(meta.get(k) or {}).get('short') or k.partition(':')[2]}** fährt nur bis {end}"
+                       if not (it.get('planned') or {}).get(k) else f"**{(meta.get(k) or {}).get('short') or k.partition(':')[2]}** fährt nach {end}", 'inline': True})
     if it.get('served'):
-        fields.append({'name': '🟢 Zusätzliche Halte', 'value': _stop_text(it['served'], meta), 'inline': False})
+        fields.append({'name': '🟢 Zusätzliche Halte' + (' voraussichtlich' if it.get('derived') else '') + (f" ({it['oneway']})" if it.get('oneway') else ''), 'value': _stop_text(it['served'], meta), 'inline': False})
     if it.get('oneway'):
         fields.append({'name': 'Betroffen', 'value': f"nur {it['oneway']}" if not it['oneway'].startswith('nur') else it['oneway'], 'inline': True})
     if it.get('skipped'):

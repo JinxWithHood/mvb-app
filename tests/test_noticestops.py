@@ -37,6 +37,17 @@ class NoticeStops(unittest.TestCase):
             self.assertEqual({k: [ns.norm(x) for x in v] for k, v in got.items()}, {n: ['listemannstr', 'agnetenstr'] for n in ('1', '9', '10')}, text)
         self.assertEqual(ns.via({'title': 'Linie 2: Unfall', 'desc': 'Die Bahnen verkehren nur bis Buckau.'}, b._line_nums), {})
 
+    def test_new_end_of_the_line(self):
+        import backend as b
+        f = lambda t, d: ns.new_end({'title': t, 'desc': d}, b._line_nums)
+        self.assertEqual(f('Linie 4: Falschparker in Cracau', 'Linie 4: Falschparker in Cracau. Wir fahren zum Messegelände.'), {'4': 'Messegelände'})
+        self.assertEqual(f('Linie 2: Unfall', 'Die Bahnen verkehren nur bis Buckau (Wasserwerk). SEV wird geprüft.'), {'2': 'Buckau (Wasserwerk)'})
+        self.assertEqual(f('Linie 2: Unfall', 'Wir fahren wieder in normaler Linienführung.'), {})
+        self.assertEqual(ns.new_end(MSG, b._line_nums), {})
+        stops = {'Cracau, Pechauer Platz': (52.1, 11.6), 'Am Cracauer Tor': (52.2, 11.6)}
+        self.assertEqual(ns.district({'title': 'Falschparker in Cracau'}, stops), ('Cracau', [[52.1, 11.6]]))
+        self.assertEqual(ns.district({'title': 'Unfall in der Zinckestraße'}, stops), ('', []))
+
     def test_one_direction(self):
         self.assertEqual(ns.one_way({'desc': 'Unfall an der AOK stadtauswärts. Die Gegenrichtung ist nicht betroffen.'}), 'stadtauswärts')
         self.assertEqual(ns.one_way({'desc': 'Gesperrt in Fahrtrichtung Neustadt. Die Gegenrichtung ist nicht betroffen.'}), 'Richtung Neustadt')
