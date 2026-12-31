@@ -6106,7 +6106,7 @@ _DISR_KINDS = (
     ('parked', re.compile(r'falschpark|falsch geparkt|zugeparkt|parkende', re.I)),
     ('construction', re.compile(r'bauarbeit|baustelle|bauma|gleisbau|gleisarbeit|straßenbau|sanierung|kanalarbeit', re.I)),
     ('event', re.compile(r'veranstaltung|demonstration|\bdemo\b|versammlung|\blauf\b|stadtlauf|marathon|umzug|festival|weihnachtsmarkt|konzert|heimspiel|fußballspiel', re.I)),
-    ('defect', re.compile(r'fahrzeugstörung|technik|technisch|fahrzeugmangel|fahrzeugausfall|werkstatt|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt|havarie|rohrbruch', re.I)),
+    ('defect', re.compile(r'fahrzeugstörung|oberleitung|technik|technisch|fahrzeugmangel|fahrzeugausfall|werkstatt|weichenstörung|fahrleitung|signalstörung|stromausfall|defekt|havarie|rohrbruch', re.I)),
     ('weather', re.compile(r'unwetter|\bsturm|glätte|schneefall|\bschnee\b|\beis\b|hochwasser|umgestürzte|\bbaum\b', re.I)),
 )
 
@@ -6406,6 +6406,18 @@ def _build_disruption_map(items, keep=True):
             except Exception as ex:
                 print(f"[WARN] Weg aus der Meldung: {ex}")
                 vias, newend, same, area, area_pts = {}, {}, {}, '', []
+            # no way round may lead through the problem itself, also when it is a spot or a stretch of track
+            avoid = list(shut)
+            if area.lower() in noticestops._STRETCH:
+                avoid += _section_geometry(noticestops._STRETCH[area.lower()], stops, net)
+            if _disruption_kind(it) in ('blocked', 'accident', 'parked', 'defect'):
+                for at_ in [p for n in named for p in [[n['lat'], n['lon']]] if pins and n['name'] == pins[0]['label']]:
+                    for kk, e in lines.items():
+                        if kk.startswith('tram:'):
+                            for s_ in _fresh_shapes(e):
+                                near_ = [p for p in plannedway._dense(s_['pts']) if routesnap.dist(p, at_) < 110]
+                                if len(near_) > 4:
+                                    avoid.append(near_)
             tram_stops = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for kk, e in lines.items() if kk.startswith('tram:')
                           for n, p in (e.get('stops') or {}).items()}
             for k in keys:
@@ -6426,7 +6438,7 @@ def _build_disruption_map(items, keep=True):
                         targets = [e for e in noticestops.locate(newend[n_], {**stops, **tram_stops}) if e[1] is not None]
                         targets = [[re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', e[0], flags=re.I), e[1], e[2]] for e in targets]
                         site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins if all(p['label'] != e[0] for e in targets)] or area_pts
-                        got = [(e, *plannedway.new_end(routesnap.tram_graph(net), way, e[1:3], site, shut)) for e in targets]
+                        got = [(e, *plannedway.new_end(routesnap.tram_graph(net), way, e[1:3], site, avoid)) for e in targets]
                         got = [g for g in got if g[2]]
                         if not got or len(got) < len(newend[n_]):
                             continue
@@ -6445,13 +6457,13 @@ def _build_disruption_map(items, keep=True):
                                 named = [{'name': e[0], 'lat': e[1], 'lon': e[2]}] + named
                         if not pins:                   # only the part of town is known: the middle of the closed stretch
                             m = gone[0][len(gone[0]) // 2]
-                            pins = [{'lat': m[0], 'lon': m[1], 'label': area}]
+                            pins = [{'lat': m[0], 'lon': m[1], 'label': area, 'rough': True}]
                         continue
                     site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins]
                     if same.get(n_) and not over:
                         runs = plannedway.like(way, [s['pts'] for s in _fresh_shapes(lines.get('tram:' + same[n_]) or {})], site)
                     else:
-                        runs = plannedway.plan(routesnap.tram_graph(net), way, over, shut, site) if over else []
+                        runs = plannedway.plan(routesnap.tram_graph(net), way, over, avoid, site) if over else []
                     if not runs:
                         continue
                     planned[k] = runs
@@ -6467,13 +6479,35 @@ def _build_disruption_map(items, keep=True):
                             derived.append(k)
                 except Exception as ex:
                     print(f"[WARN] Geplanter Weg {k}: {ex}")
+        if not done and not pins and not closed:       # only a part of town is known: roughly there, on the way of the line
+            try:
+                area, area_pts = noticestops.district(it, stops)
+            except Exception:
+                area, area_pts = '', []
+            segs = [(a, b) for k in keys if k.startswith('tram:') for s in _fresh_shapes(lines.get(k) or {}) for a, b in zip(s['pts'], s['pts'][1:])]
+            on = [p for p in area_pts if segs and min(routesnap._seg_dist(p, a, b) for a, b in segs) < 80] or area_pts
+            if on:
+                mid = [sum(p[i] for p in on) / len(on) for i in (0, 1)]
+                p = min(on, key=lambda q: routesnap.dist(q, mid))
+                pins = [{'lat': p[0], 'lon': p[1], 'label': area, 'rough': True}]
         # a car on the track somewhere else than the closed street: the pin belongs there
         spot = next((n for n in named if closed and _disruption_kind(it) in ('blocked', 'accident', 'parked')
                      and re.search(r'(?:gleis|unfall|haltestelle|bereich|höhe|am|an der)\s+(?:haltestelle\s+)?' + re.escape(n['name'].split('/')[0]),
                                    f"{it.get('title')}. {it.get('desc')}", re.I)), None)
         if spot:
             pins = [{'lat': spot['lat'], 'lon': spot['lon'], 'label': spot['name'], 'spot': True}]
-        out.append({'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
+        # other day trams that run through the very same place but are not mentioned
+        also = []
+        if keys and not done:
+            shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
+            at = [[p['lat'], p['lon']] for p in pins if not p.get('rough') and (p.get('spot') or not shut)] + (plannedway._mid_of(shut) if shut else [])
+            for k, e in sorted(lines.items(), key=lambda t: int(re.sub(r'\D', '', t[0]) or 0)):
+                if not k.startswith('tram:') or _dfeed.is_night(k) or k in keys or not at:
+                    continue
+                ways = plannedway.main_ways([s['pts'] for s in _fresh_shapes(e)])
+                if any(routesnap._seg_dist(p, a, b) < 40 for p in at for w in ways for a, b in zip(w, w[1:])):
+                    also.append(k)
+        out.append({'also': also, 'planned': planned, 'oneway': oneway, 'derived': sorted(set(derived)), 'cut': cut, 'ends': ends, 'served': served, 'skipped': skipped, 'starts': begin.isoformat() if ahead else None,
                     'from': begin.isoformat() if begin else None, 'until': until.isoformat() if until else None,
                     'id': it.get('id'), 'title': it.get('title'), 'desc': (it.get('desc') or '')[:1500], 'time': it.get('time'),
                     'critical': bool(it.get('critical')), 'done': done, 'lines': keys, 'kind': _disruption_kind(it),
@@ -6701,6 +6735,7 @@ def bot_test():
             'Linien': short(it['lines']),
             'Art': _dfeed.KIND_LABEL.get(it['kind'], 'Störung'),
             'Ort': ', '.join(dict.fromkeys([*it['closed'], *[p['label'] for p in it['pins'] if p.get('label')]])) or '–',
+            'Fährt dort auch': short(it['also']),
             'Weg gefunden': short([k for k in it['lines'] if it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k)]),
             'Ohne neuen Weg': short([k for k in trams if not (it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k))]),
         }

@@ -823,8 +823,12 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     for k in (item.get('lines') or [])[:10]:
         l = lines.get(k) or {}
         badges.append((str(l.get('short') or k.split(':', 1)[-1]), pin._rgb(l.get('color') or '#64748b')))
-    bw_sum = sum(max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS) + 6 * SS for t, _ in badges)
-    head_w = max(tw_t + 80 * SS, d.textlength(kind, font=f_small) + 80 * SS + bw_sum)
+    # trams that run through the same place but are not in the message: hollow badges behind the others
+    also = [(str(lines[k].get('short') or k.split(':', 1)[-1]), pin._rgb(lines[k].get('color'))) for k in (item.get('also') or [])[:6] if k in lines]
+    also_t = 'fährt dort auch:'
+    also_w = 34 * SS + d.textlength(also_t, font=f_tiny) + 8 * SS + sum(max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS) + 6 * SS for t, _ in also) if also else 0
+    bw_sum = also_w + sum(max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS) + 6 * SS for t, _ in badges)
+    head_w = max(tw_t + 80 * SS, d.textlength(kind.upper(), font=f_small) + 96 * SS + bw_sum)
     head_w = min(head_w, max_w)
     d.rounded_rectangle((hx + 2 * SS, hy + 4 * SS, hx + head_w + 2 * SS, hy + hh + 4 * SS), radius=16 * SS, fill=(0, 0, 0, 40))
     d.rounded_rectangle((hx, hy, hx + head_w, hy + hh), radius=16 * SS, fill=CARD + (248,))
@@ -839,6 +843,17 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         d.rounded_rectangle((bx, hy + 17 * SS, bx + bw, hy + 39 * SS), radius=6 * SS, fill=c + (255,))
         d.text((bx + bw / 2, hy + 28 * SS), t, font=f_small, fill=pin._on(c) + (255,), anchor='mm')
         bx += bw + 6 * SS
+    if also:
+        bx += 8 * SS
+        d.text((bx, hy + 28 * SS), also_t, font=f_tiny, fill=MUTED + (255,), anchor='lm')
+        bx += d.textlength(also_t, font=f_tiny) + 8 * SS
+        for t, c in also:
+            bw = max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS)
+            if bx + bw > hx + head_w - 8 * SS:
+                break
+            d.rounded_rectangle((bx, hy + 17 * SS, bx + bw, hy + 39 * SS), radius=6 * SS, fill=(255, 255, 255, 255), outline=c + (255,), width=int(2.4 * SS))
+            d.text((bx + bw / 2, hy + 28 * SS), t, font=f_small, fill=INK + (255,), anchor='mm')
+            bx += bw + 6 * SS
     for i, r in enumerate(rows):
         d.text((tx, hy + (60 + 30 * i) * SS), r, font=f_head, fill=INK + (255,), anchor='lm')
 

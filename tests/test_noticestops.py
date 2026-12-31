@@ -44,7 +44,7 @@ class NoticeStops(unittest.TestCase):
         self.assertEqual(f('Linie 2: Unfall', 'Die Bahnen verkehren nur bis Buckau (Wasserwerk). SEV wird geprüft.'), {'2': ['Buckau (Wasserwerk)']})
         self.assertEqual(f('Linie 2: Unfall', 'Wir fahren wieder in normaler Linienführung.'), {})
         self.assertEqual(ns.new_end(MSG, b._line_nums), {})
-        stops = {'Cracau, Pechauer Platz': (52.1, 11.6), 'Am Cracauer Tor': (52.2, 11.6)}
+        stops = {'Cracau, Pechauer Platz': (52.1, 11.6), 'Alter Markt': (52.2, 11.6)}
         self.assertEqual(ns.district({'title': 'Falschparker in Cracau'}, stops), ('Cracau', [[52.1, 11.6]]))
         self.assertEqual(ns.district({'title': 'Unfall in der Zinckestraße'}, stops), ('', []))
 
@@ -69,6 +69,26 @@ class NoticeStops(unittest.TestCase):
         stops = {'City Carré': (1, 1), 'Hauptbahnhof/Kölner Platz': (2, 2), 'Hauptbahnhof/Willy-Brandt-Platz': (3, 3), 'Alte Neustadt, Lostauer Str.': (4, 4),
                  'Herrenkrug (Tram)': (5, 5), 'Buckau (Wasserwerk)': (6, 6)}
         self.assertEqual([x[1] for x in ns.locate(['City Carre', 'Hauptbahnhof', 'Hbf/Willy-Brandt-Platz', 'Alte Neustadt', 'Herrenkrug', 'Buckau'], stops)], [1, 3, 4, 5, 6])     # both spellings of the station are one stop
+
+    def test_parts_of_town(self):
+        stops = {'Arndtstr.': (1, 1), 'Neustädter See': (2, 2), 'Mariannenstr.': (3, 3), 'Sudenburg, Kroatenweg': (4, 4), 'Sudenburg, Braunlager Str.': (5, 5), 'Budenbergstr.': (6, 6)}
+        for text, want in (('Unfall in Stadtfeld Ost', 'Stadtfeld Ost'), ('Störung im Bereich Neustädter See', 'Neustädter See'), ('PKW im Gleis in Fermersleben', 'Fermersleben')):
+            self.assertEqual(ns.district({'title': text}, stops)[0], want)
+        self.assertEqual(ns.district({'title': 'Linie 2 verkehrt nur bis Buckau'}, stops), ('', []))
+        self.assertEqual(ns.locate(['Sudenburg'], stops)[0][1], 4)
+        eu = {'Harsdorfer Str.': (7, 7), 'Alexander-Puschkin-Str.': (8, 8)}
+        self.assertEqual(ns.district({'title': 'Linie 5: Oberleitungsschaden Europaring'}, eu), ('Europaring', [[7, 7], [8, 8]]))
+        self.assertEqual(ns.district({'title': 'Umleitung über Europaring'}, eu), ('', []))
+
+    def test_other_line_at_the_same_place(self):
+        import time
+        import backend as b
+        from unittest import mock
+        mk = lambda n, lon: {'short': n, 'type': 'tram', 'color': '#111111', 'stops': {'AOK': [52.12, 11.62]}, 'shapes': {'A': {'ts': time.time(), 'pts': [[52.10, lon], [52.14, lon]]}}}
+        with mock.patch.object(b, '_known_lines', return_value={'tram:9': mk('9', 11.62), 'tram:5': mk('5', 11.62), 'tram:2': mk('2', 11.63), 'tram:N8': mk('N8', 11.62)}), \
+                mock.patch.object(b, '_snap_network', return_value={}), mock.patch.object(b, '_nways_state', return_value={}):
+            it = b._build_disruption_map([{'id': 'x', 'title': 'Linie 9: PKW im Gleis an der Haltestelle AOK', 'desc': 'Bitte Geduld.', 'lines': []}], keep=False)['items'][0]
+        self.assertEqual(it['also'], ['tram:5'])
 
     def test_one_direction(self):
         self.assertEqual(ns.one_way({'desc': 'Unfall an der AOK stadtauswärts. Die Gegenrichtung ist nicht betroffen.'}), 'stadtauswärts')

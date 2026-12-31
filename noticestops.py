@@ -18,10 +18,49 @@ _RENAMED = {'halberstädter str': 'landgericht', 'leipziger str': 'landgericht',
 
 
 # more than one stop has this name: the one the trams turn at
-_USUAL = {'hauptbahnhof': 'hauptbahnhof/willy-brandt-platz'}
+_USUAL = {'hauptbahnhof': 'hauptbahnhof/willy-brandt-platz', 'bahnhof': 'hauptbahnhof/willy-brandt-platz',
+          'sudenburg': 'sudenburg, kroatenweg', 'olvenstedt': 'klinikum olvenstedt', 'neu olvenstedt': 'klinikum olvenstedt',
+          'klinikum': 'klinikum olvenstedt', 'uniklinik': 'universitätsklinikum', 'uniklinikum': 'universitätsklinikum',
+          'uni': 'universität', 'universitätsplatz': 'universität', 'messe': 'messegelände/elbauenpark',
+          'damaschkeplatz': 'zob/adelheidring', 'zentraler omnibusbahnhof': 'zob/adelheidring', 'bördepark': 'bördepark ost',
+          'wasserwerk': 'buckau (wasserwerk)', 'puppentheater': 's-bahnhof buckau/puppentheater',
+          'bibliothek': 'universitätsbibliothek', 'museum': 'haeckelstr/museum'}
+
+# parts of town -> tram stops there (for "Unfall in Stadtfeld": roughly where it is)
+_DISTRICTS = {
+    'Altstadt': ['Alter Markt', 'City Carré', 'Goldschmiedebrücke', 'Leiterstr.', 'Am Katharinenturm'],
+    'Innenstadt': ['Alter Markt', 'City Carré', 'Goldschmiedebrücke', 'Leiterstr.', 'Am Katharinenturm'],
+    'Alte Neustadt': ['Alte Neustadt, Lostauer Str.', 'Stendaler Str.', 'Sieverstorstr.', 'Agnetenstr.', 'Am Nordpark'],
+    'Neue Neustadt': ['Nicolaiplatz', 'Mittagstr.', 'Kastanienstr.', 'Neustädter Friedhof'],
+    'Neustädter See': ['Neustädter See', 'Krähenstieg', 'Neustädter Platz'],
+    'Neustädter Feld': ['Milchweg', 'Hanns-Eisler-Platz'],
+    'Kannenstieg': ['Kannenstieg', 'Pablo-Picasso-Str.'],
+    'Rothensee': ['Rothensee', 'Schule Rothensee', 'Hohenwarther Str.', 'Havelstr.'],
+    'Stadtfeld Ost': ['Arndtstr.', 'Gerhart-Hauptmann-Str.', 'Goethestr.', 'Wilhelmstädter Platz', 'Friesenstr.', 'Liebknechtstr.'],
+    'Stadtfeld West': ['Eisnerstr.', 'Flechtinger Str.', 'Harsdorfer Str.', 'Alexander-Puschkin-Str.', 'Westfriedhof'],
+    'Stadtfeld': ['Arndtstr.', 'Gerhart-Hauptmann-Str.', 'Westring', 'Goethestr.', 'Wilhelmstädter Platz', 'Alexander-Puschkin-Str.'],
+    'Olvenstedt': ['Am Stern', 'Sternbogen/Bürgerbüro', 'Brunnenstieg', 'Drosselsteig', 'Eisvogelstr.', 'Klinikum Olvenstedt'],
+    'Diesdorf': ['Diesdorf', 'Hannoversche Str.', 'Schmeilstr.'],
+    'Sudenburg': ['Eiskellerplatz', 'Ambrosiusplatz', 'Sudenburg, Braunlager Str.', 'Sudenburg, Kroatenweg'],
+    'Leipziger Straße': ['Am Fuchsberg', 'Raiffeisenstr.', 'Südfriedhof', 'Fermersleber Weg', 'Universitätsklinikum'],
+    'Reform': ['Reform', 'Bördepark Ost', 'Pallasweg', 'Merkurweg'],
+    'Hopfengarten': ['Am Hopfengarten', 'Weinbrennerallee'],
+    'Buckau': ['Budenbergstr.', 'Thiemstr.', 'Neue Str./Zirkusmuseum', 'Buckau (Wasserwerk)'],
+    'Fermersleben': ['Friedrich-List-Str.', 'Mariannenstr.', 'SKL'],
+    'Salbke': ['Turmpark', 'Salbker Platz', 'Blumenberger Str.'],
+    'Westerhüsen': ['Husumer Str.', 'Sohlener Str.', 'Schleswiger Str.', 'Westerhüsen (Betriebshof)'],
+    'Werder': ['Zollbrücke'],
+    'Brückfeld': ['Heumarkt', 'Arenen', 'Jerichower Platz'],
+    'Cracau': ['Cracau, Pechauer Platz', 'Pfeiffersche Stiftungen', 'Simonstr.', 'Mehringstr.', 'Am Cracauer Tor'],
+    'Herrenkrug': ['Herrenkrug', 'Bahnhof Herrenkrug', 'Hochschule Magdeburg-Stendal'],
+}
 
 # what people in Magdeburg call a stretch of track -> the stops along it
 _STRETCH = {
+    'europaring': ['Harsdorfer Str.', 'Alexander-Puschkin-Str.'],
+    'nordbrücken': ['Askanischer Platz', 'Gartenstr.', 'Turmschanzenstr./Friedensbrücke', 'Jerichower Platz'],
+    'strombrücken': ['Heumarkt', 'Zollbrücke', 'Allee-Center'],
+    'strombrücke': ['Heumarkt', 'Zollbrücke', 'Allee-Center'],
     'nordbrückenzug': ['Askanischer Platz', 'Gartenstr.', 'Turmschanzenstr./Friedensbrücke', 'Jerichower Platz'],
     'strombrückenzug': ['Heumarkt', 'Zollbrücke', 'Allee-Center'],
 }
@@ -199,9 +238,22 @@ def new_end(item, line_nums):
 def district(item, stops):
     """Points of the part of town a message names ("Falschparker in Cracau"): stops called "Cracau, …"."""
     for text in (item.get('title'), item.get('desc')):
+        for d in sorted(_DISTRICTS, key=len, reverse=True):
+            if re.search(r'\b(?:in|im|bereich|stadtteil|raum)\s+(?:der\s+|dem\s+)?' + re.escape(d) + r'(?![\w-]|\s*/)', text or '', re.I):
+                got = [[p[1], p[2]] for p in locate(_DISTRICTS[d], stops) if p[1] is not None]
+                if got:
+                    return d, got
         for m in re.finditer(r'\bin\s+(?:der\s+|dem\s+)?([A-ZÄÖÜ][a-zäöüß]{3,}(?:\s[A-ZÄÖÜ][a-zäöüß]{3,})?)', text or ''):
             for name in (m.group(1), m.group(1).split()[0]):
                 got = [[p[0], p[1]] for n, p in stops.items() if re.match(re.escape(name) + r'(?:\s*[,/(]|$)', str(n))]
                 if got:
                     return name, got
+    # "Oberleitungsschaden Europaring": a stretch of track as the place (not as the way round)
+    first = f"{item.get('title') or ''}. " + re.split(r'(?<=[a-zäöüß])[.!?]\s|\n', item.get('desc') or '')[0]
+    for d in sorted(_STRETCH, key=len, reverse=True):
+        m = re.search(r'(?<![\wäöüß])' + re.escape(d) + r'(?![\wäöüß])', first, re.I)
+        if m and not re.search(r'\büber\b[^.]*$', first[:m.start()], re.I):
+            got = [[p[1], p[2]] for p in locate(_STRETCH[d], stops) if p[1] is not None]
+            if got:
+                return m.group(0), got
     return '', []

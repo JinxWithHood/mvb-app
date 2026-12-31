@@ -107,7 +107,7 @@ def _changed(old, new):
 def _slim(it):
     """What an event keeps of a map item (geometry for the picture, text for the embed)."""
     return {k: it.get(k) for k in ('id', 'title', 'desc', 'time', 'critical', 'done', 'lines', 'kind',
-                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
+                                   'detour', 'closed', 'stops', 'pins', 'planned', 'oneway', 'also', 'derived', 'cut', 'ends', 'served', 'skipped', 'starts', 'from', 'until', 'way', 'gone') if k in it}
 
 
 class Feed:
@@ -343,6 +343,8 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         fields.append({'name': '🏁 Neue Endstation', 'value': _clip('\n'.join(rows), 1000), 'inline': False})
     if it.get('served'):
         fields.append({'name': '🟢 Zusätzliche Halte' + (' voraussichtlich' if it.get('derived') else '') + (f" ({it['oneway']})" if it.get('oneway') else ''), 'value': _stop_text(it['served'], meta), 'inline': False})
+    if it.get('also'):
+        fields.append({'name': '❗ Fährt dort auch lang', 'value': _line_text(it['also'], meta) + '\nSteht nicht in der Meldung, könnte aber auch betroffen sein.', 'inline': False})
     if it.get('oneway'):
         fields.append({'name': 'Betroffen', 'value': f"nur {it['oneway']}" if not it['oneway'].startswith('nur') else it['oneway'], 'inline': True})
     if it.get('skipped'):
