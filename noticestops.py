@@ -8,7 +8,8 @@ import functools
 import re
 
 _HEAD = re.compile(r'^\s*((?:Nacht|Straßenbahn|Bus)?linien?\b[^:.]{0,80}|Schienenersatzverkehr[^:.]{0,40}|SEV\s?\d+)\s*:', re.I)
-_OUT = re.compile(r'(?:nicht\s+(?:mehr\s+)?bediente|entfallende|nicht\s+angefahrene)\s+halte(?:stellen|punkte)?\s*:\s*(.+)', re.I)
+_OUT = re.compile(r'(?:nicht\s+(?:mehr\s+)?bediente|entfallende|nicht\s+angefahrene)\s+halte(?:stellen|punkte)?\s*(?:in\s+(?:Fahrt)?richtung\s+[^:.]{2,40}?\s*)?(?::|\bsind\b|\bist\b)\s*:?\s*(.+)', re.I)
+_OUT_SAID = re.compile(r'\bhaltestellen?\s+([A-ZÄÖÜ].+?)\s+(?:in\s+(?:Fahrt)?[Rr]ichtung\s+[^.]{2,40}?\s+)?(?:entf[aä]ll(?:en|t)|(?:wird|werden|kann|können)\s+(?:\w+\s+){0,3}nicht\s+(?:mehr\s+)?(?:bedient|angefahren))', re.I)
 _ADD = re.compile(r'(?:zusätzlich(?:e)?(?:\s+(?:bediente|angefahrene))?|neu\s+bediente)\s+halte(?:stellen|punkte)?\s*:\s*(.+)', re.I)
 _NOISE = re.compile(r'^(?:und|sowie|zeitweise|teilweise|die|der|den|haltestellen?)\s+', re.I)
 
@@ -106,6 +107,17 @@ _MORE_THAN_SLOW = re.compile(r'sperr|umleit|umgeleitet|umgelenkt|umfahr|ersatz|\
                              r'nicht\s+(?:bedient|angefahren|möglich)|blockier|verlegt|nur\s+bis|pendel', re.I)
 
 
+_RAMP = re.compile(r'\b((?:Auf|Ab|Zu)fahrt)\s+(?:von\s+|vom\s+|(?:von\s+)?der\s+)?([A-ZÄÖÜ][\wäöüß.-]*(?:\s+[A-ZÄÖÜ][\wäöüß.-]*)*)\s+(?:auf|zu[rm]?|in)\s+(?:die\s+|den\s+|das\s+)?([A-ZÄÖÜ][\wäöüß.-]*(?:\s+[A-ZÄÖÜ][\wäöüß.-]*)*)')
+
+
+def ramp(item):
+    """("Auffahrt", "Sudenburger Wuhne", "Westringbrücke") from "in der Auffahrt Sudenburger Wuhne auf die Westringbrücke":
+    only the ramp is shut, not the bridge. None when nothing like that is in the title or the first sentence."""
+    first = re.split(r'(?<=[a-zäöüß])[.!?]\s|\n', item.get('desc') or '')[0]
+    m = _RAMP.search(item.get('title') or '') or _RAMP.search(first)
+    return m.groups() if m else None
+
+
 def only_slow(item):
     """Building work, an accident …, but the trams still run: "es kann zu Verzögerungen kommen" and nothing about a closure."""
     t = f"{item.get('title') or ''}. {item.get('desc') or ''}"
@@ -185,7 +197,7 @@ def parse(item, line_nums):
         if h:
             cur = line_nums(h.group(1)) or cur
         for rx, what in ((_OUT, 'skipped'), (_ADD, 'served')):
-            m = rx.search(row)
+            m = rx.search(row) or (_OUT_SAID.search(row) if what == 'skipped' else None)
             if m:
                 for n in cur:
                     have = out.setdefault(n, {'served': [], 'skipped': []})[what]
@@ -276,6 +288,10 @@ def one_way(item):
     if re.search(r'beide[nr]?\s+(?:Fahrt)?richtungen', t, re.I):
         return ''
     found = {m.group(0).lower() for m in re.finditer(r'\bstadt(?:aus|ein)wärts\b', t, re.I)}
+    # "In Richtung Kastanienstraße ab …", "nicht bediente Haltestellen in Richtung Kastanienstraße": always the same one
+    to = [m.group(1) for m in re.finditer(r'(?:[Ff]ahrt)?[Rr]ichtung\s+([A-ZÄÖÜ][\wäöüß.-]*(?:\s+[A-ZÄÖÜ][\wäöüß.-]*)*)', t)]
+    if not found and len(to) > 1 and len({flat(x) for x in to}) == 1:
+        return f'Richtung {to[0].strip(" .")}'
     if len(found) == 1:
         return found.pop()
     if re.search(r'gegenrichtung\s+(?:ist\s+|sind\s+|bleibt\s+)?(?:davon\s+)?nicht\s+betroffen|gegenrichtung\s+(?:verkehrt|fährt)[^.]*(?:normal|planmäßig|regulär)', t, re.I) and not found:

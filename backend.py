@@ -5968,7 +5968,7 @@ def _thin(pts, step=25):
 # so the closed street is looked up in OpenStreetMap (Nominatim, cached for good) and only what lies
 # around that place is drawn – never a guess from comparing whole routes.
 _STREET_SUFFIX = r'(?:straße|strasse|str\.|weg|allee|platz|ring|damm|ufer|brücke|chaussee|gasse|markt|bogen|tor|tunnel)'
-_STREET_WORD = r'(?:Straße|Strasse|Str\.|Weg|Allee|Platz|Ring|Damm|Ufer|Brücke|Chaussee|Tunnel)'
+_STREET_WORD = r'(?:Straße|Strasse|Str\.|Wuhne|Weg|Allee|Platz|Ring|Damm|Ufer|Brücke|Chaussee|Tunnel)'
 _STREET_RE = re.compile(
     r'\b[A-ZÄÖÜ][\wäöüß]*(?:-[\wäöüß]+)+-' + _STREET_WORD +                       # Otto-von-Guericke-Straße
     r'|\b[A-ZÄÖÜ][a-zäöüß]+-[A-ZÄÖÜ][a-zäöüß]{2,}' + _STREET_SUFFIX + r'(?![a-zäöüß])' +   # Boquet-Graseweg
@@ -6182,6 +6182,20 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
 
     closed, pins = {}, []
     found = _streets_in(item)
+    if keys and not any(k.startswith('tram:') for k in keys):     # "Abfahrt Liebknechtstraße" of a bus is not the tram stop there
+        own = {noticestops.flat(_plain_stop(n)) for k in keys for n in (lines.get(k, {}).get('stops') or {})}
+        if own:
+            named = [n for n in named if noticestops.flat(n['name']) in own]
+            stop_pts = [[n['lat'], n['lon']] for n in named]
+    ramp = noticestops.ramp(item)
+    if ramp:                                           # just the ramp: where its street meets the other one
+        geo = [[p for g in (geocode(_norm_street(st)) or []) for p in plannedway._dense(g)] for st in ramp[1:]]
+        at = min(((p, q) for p in geo[0] for q in geo[1]), key=lambda t: routesnap.dist(*t), default=None) if all(geo) else None
+        spot = at[0] if at and routesnap.dist(*at) < 250 else next(([n['lat'], n['lon']] for n in named if noticestops.flat(n['name']) in (noticestops.flat(ramp[2]), noticestops.flat(ramp[1]))), None)
+        if spot:
+            pins = [{'lat': spot[0], 'lon': spot[1], 'label': f'{ramp[0]} {ramp[1]}'}]
+        there = {noticestops.flat(_norm_street(st)) for st in ramp[1:]}
+        found = [(st, 'other' if noticestops.flat(st) in there or any(st in _norm_street(x) for x in ramp[1:]) else r) for st, r in found]
     for name, spots in noticestops.closed_stops(item, stops):     # "Hauptbahnhof gesperrt": the tracks at the stop(s)
         geo = []
         for p in spots:
@@ -6667,7 +6681,7 @@ def _build_disruption_map(items, keep=True):
             pins = [{'lat': spot['lat'], 'lon': spot['lon'], 'label': spot['name'], 'spot': True}]
         # other day trams that run through the very same place but are not mentioned
         also = []
-        if keys and not done:
+        if any(k.startswith('tram:') for k in keys) and not done:     # a message about buses says nothing about the trams
             shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
             at = [[p['lat'], p['lon']] for p in pins if not p.get('rough') and (p.get('spot') or not shut)] + (plannedway._mid_of(shut) if shut else [])
             for k, e in sorted(lines.items(), key=lambda t: int(re.sub(r'\D', '', t[0]) or 0)):

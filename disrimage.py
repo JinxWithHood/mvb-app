@@ -332,7 +332,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     closed = [run for runs in (item.get('closed') or {}).values() for run in runs if len(run) >= 1]
     detour = {k: [r for r in runs if len(r) >= 2] for k, runs in {**(item.get('planned') or {}), **(item.get('detour') or {})}.items()}
     told = {k for k in item.get('planned') or {} if not (item.get('detour') or {}).get(k)}   # way from the text, not seen live yet
-    oneway = str(item.get('oneway') or '') if told and not (item.get('detour') or {}) else ''
+    oneway = str(item.get('oneway') or '') if (told or item.get('skipped')) and not (item.get('detour') or {}) else ''
     named = item.get('stops') or []
     pins = item.get('pins') or []
 
@@ -916,7 +916,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     if any(show(p) for p in sv.values()):
         leg.append(('served', GREEN, 'Halt auf der Umleitung' if now_dots else 'Zusätzlicher Halt'))
     if oneway and any(show(p) for p in sk.values()):
-        leg.append(('skip', AMBER, f'Halt entfällt {oneway}' if oneway.startswith('stadt') else 'Halt entfällt in eine Richtung'))
+        leg.append(('skip', AMBER, f'Halt entfällt {oneway}' if oneway.startswith(('stadt', 'Richtung')) else 'Halt entfällt in eine Richtung'))
     elif any(show(sk[n]) for n in partly if n in sk):
         leg.append(('skip', AMBER, 'Halt nur für manche Linien'))
     if not oneway and any(n not in partly and show(p) for n, p in sk.items()):

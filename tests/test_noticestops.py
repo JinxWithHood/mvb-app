@@ -116,6 +116,24 @@ class NoticeStops(unittest.TestCase):
         self.assertFalse(f('Die Haltestelle entfällt, es kommt zu Verspätungen.'))
         self.assertFalse(f('Am Jerichower Platz finden Gleisbauarbeiten statt.'))
 
+    def test_bus_52_ramp(self):
+        import backend as b
+        m = {'title': 'Linie 52:Havarie (SWM) in der Auffahrt Sudenburger Wuhne auf die Westringbrücke',
+             'desc': 'Wir leiten um: In Richtung Kastanienstraße ab Helmstedter Straße weiter über Sudenburger Wuhne, Halberstädter Straße, Magdeburger Ring, '
+                     'Abfahrt Liebknechtstraße zum Schlachthof und ab da planmäßig. Nicht bediente Haltestellenin Richtung Kastanienstraße sind Westringbrücke und Hermann-Gieseler-Halle'}
+        self.assertEqual(ns.ramp(m), ('Auffahrt', 'Sudenburger Wuhne', 'Westringbrücke'))
+        self.assertEqual(ns.parse(m, b._line_nums)['52']['skipped'], ['Westringbrücke', 'Hermann-Gieseler-Halle'])
+        self.assertEqual(ns.one_way(m), 'Richtung Kastanienstraße')
+        self.assertIn('Sudenburger Wuhne', [s for s, _ in b._streets_in(m)])
+        lines = {'bus:52': {'shapes': {'a': {'ts': 1, 'pts': [[52.118, 11.606], [52.122, 11.606]]}}, 'stops': {}}}
+        geo = {'Sudenburger Wuhne': [[[52.117, 11.600], [52.118, 11.6059]]], 'Westringbrücke': [[[52.117, 11.6061], [52.121, 11.6061]]]}
+        _, _, closed, _, pins = b._disruption_geometry(m, lines, {}, {'Westringbrücke': (52.1185, 11.6068)}, geocode=lambda st: geo.get(st, []))
+        self.assertEqual(closed, {})
+        self.assertEqual(pins[0]['label'], 'Auffahrt Sudenburger Wuhne')
+        self.assertAlmostEqual(pins[0]['lat'], 52.118, 3)
+        for t in ('Die Haltestellen Arndtstr. und Westring entfallen.', 'Die Haltestellen Arndtstr. und Westring können leider nicht bedient werden.'):
+            self.assertEqual(ns.parse({'title': 'Linie 1: Unfall', 'desc': t}, b._line_nums)['1']['skipped'], ['Arndtstr', 'Westring'], t)
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}
