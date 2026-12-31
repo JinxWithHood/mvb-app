@@ -382,8 +382,11 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 _line(d, r, c + (70,), w)
 
     # the affected lines on their NORMAL way: white casing, then the colour
+    # Trams and buses in one message: only the trams are drawn. How the buses go round is not known, and
+    # their usual way would run straight through the closed street. (They stay in the head of the picture.)
+    trams = [k for k in keys if k.startswith('tram:') and (regular.get(k) or (lines.get(k) or {}).get('shapes'))]
     aff = []
-    for k in keys:
+    for k in trams or keys:
         l = lines.get(k) or {}
         segs = regular.get(k) or l.get('shapes') or []
         c = pin._rgb(l.get('color') or '#64748b')

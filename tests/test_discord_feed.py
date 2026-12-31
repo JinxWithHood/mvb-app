@@ -85,6 +85,22 @@ class ImageTest(unittest.TestCase):
                      detour={'tram:9': [[[52.12, 11.62], [52.0, 11.9], [52.13, 11.62]]]})):
             self.assertEqual(disrimage.render(item, ln, {'tram:9': ln['tram:9']['shapes']})[:4], b'\x89PNG')
 
+    def test_no_bus_through_the_closed_street(self):
+        import io
+        import disrimage
+        from PIL import Image
+        way = [[52.10, 11.62], [52.14, 11.62]]
+        bus = {'short': 'N3', 'type': 'bus', 'color': '#cc1f2f', 'shapes': [way], 'stops': []}
+        tram = {'short': '9', 'type': 'tram', 'color': '#006651', 'shapes': [[[52.10, 11.63], [52.14, 11.63]]], 'stops': []}
+        shut = {'S': [[[52.119, 11.62], [52.121, 11.62]]]}
+
+        def count(lines):
+            item = it('a', 'x', lines=list(lines), closed=shut)
+            im = Image.open(io.BytesIO(disrimage.render(item, lines))).crop((310, 130, 1270, 660))
+            return sum(1 for p in im.getdata() if p == (204, 31, 47))
+        self.assertEqual(count({'tram:9': tram, 'bus:N3': bus}), 0)
+        self.assertGreater(count({'bus:N3': bus}), 100)       # a message about buses only still shows them
+
     def test_unused_part_is_red(self):
         import io
         import disrimage
