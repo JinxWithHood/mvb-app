@@ -6440,10 +6440,11 @@ def _disruption_png(item):
     fresh = next((i for i in (_disr_map_cache.get('data') or {}).get('items') or []
                   if i.get('id') == item.get('id') and not i.get('done')), None)
     item = fresh or item
+    item = _dfeed.day_item(item) or item
     lines = {k: {'short': e.get('short'), 'type': e.get('type'), 'color': e.get('color'),
                  'shapes': [s['pts'] for s in _fresh_shapes(e)],
                  'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
-             for k, e in _known_lines().items()}
+             for k, e in _known_lines().items() if not _dfeed.is_night(k)}
     # the OSM route counts as "normal" only while the live way really differs because of this message
     net = {'tram:' + ref: segs for ref, segs in _normal_lines(item.get('id'))[0].items()}
     regular = {k: net[k] for k in (item.get('detour') or {}) if net.get(k)}
@@ -6458,7 +6459,7 @@ def _discord_meta():
 def _discord_observe(items, now):
     if _discord_on():
         try:
-            _discord.observe(items, now)
+            _discord.observe([i for i in items if _dfeed.day_item(i)], now)      # day lines only
             _refresh_disrupted_lines(items, now)
         except Exception as ex:
             print(f"[WARN] Discord-Feed: {ex}")
@@ -6540,9 +6541,9 @@ def bot_current():
             return jsonify({'error': 'Verkehrsmelder nicht erreichbar'}), 502
         data = _build_disruption_map(items)
     meta, out = _discord_meta(), []
-    for it in [i for i in data['items'] if not i.get('done')][:10]:
+    for it in [i for i in data['items'] if not i.get('done') and _dfeed.day_item(i)][:10]:
         msg = _dfeed.message({'kind': 'new', 'item': it}, meta, _discord_app_url())
-        out.append({'title': it.get('title'), 'embed': msg['embed'], 'image': f"/api/bot/karte/{it.get('id')}.png"})
+        out.append({'title': it.get('title'), 'embed': msg['embed'], 'image': f"/api/bot/karte/{it.get('id')}.png" if msg['image'] else None})
     return jsonify({'items': out})
 
 

@@ -41,6 +41,57 @@ def _norm_desc(t):
     return re.sub(r'\s+', '', (t or '')).lower()
 
 
+# ---------------------------------------------------------------- Discord shows day lines only
+_NIGHT = re.compile(r':N\s?\d+$', re.I)
+_NIGHT_NO = re.compile(r'^(?:und\s+)?(?:Nachtlinien?\s+)?N\s?\d+$', re.I)
+_LIST = re.compile(r'^(\s*)((?:Nacht|Straßenbahn|Bus)?linien?)\s+([^:]{1,120}?)\s*(?=:|$)', re.I)
+
+
+def is_night(key):
+    return bool(_NIGHT.search(key or ''))
+
+
+def _day_list(text):
+    """"Linien 3, 9, N3 und SEV 40: …" -> "Linien 3, 9 und SEV 40: …"; None when only night lines are left out of it."""
+    m = _LIST.match(text or '')
+    if not m:
+        return text
+    parts = [p.strip() for p in re.split(r'\s*,\s*(?:und\s+)?|\s+und\s+|\s+sowie\s+', m.group(3)) if p.strip()]
+    if not all(re.match(r'^(?:SEV\s?|N\s?)?\d{1,3}$', p, re.I) for p in parts):
+        return text                                    # a sentence, not a list of lines
+    day = [p for p in parts if not _NIGHT_NO.match(p)]
+    if len(day) == len(parts):
+        return text
+    if not day:
+        return None
+    names = ', '.join(day[:-1]) + ' und ' + day[-1] if len(day) > 1 else day[0]
+    return f"{m.group(1)}{'Linien' if len(day) > 1 else 'Linie'} {names}{text[m.end():]}"
+
+
+def day_item(item):
+    """The message without its night lines - or None when it is about night lines only."""
+    lines = item.get('lines') or []
+    day = [k for k in lines if not is_night(k)]
+    if lines and not day:
+        return None
+    if len(day) == len(lines):
+        return item
+    out = dict(item, lines=day, title=_day_list(item.get('title')) or item.get('title'))
+    for f in ('served', 'skipped', 'detour', 'planned'):
+        if item.get(f):
+            out[f] = {k: v for k, v in item[f].items() if not is_night(k)}
+    rows, drop = [], False
+    for row in (item.get('desc') or '').split('\n'):
+        if re.match(r'^\s*(?:[\wäöüß]*linien?\b|Schienenersatzverkehr|SEV\b)[^:]{0,120}:', row, re.I):
+            new = _day_list(row)
+            drop = new is None                         # "Linien N3, N4 und N5: …" with everything below it
+            row = new
+        if not drop:
+            rows.append(row)
+    out['desc'] = '\n'.join(rows)
+    return out
+
+
 def _changed(old, new):
     """Did the text really change? A text that is only cut off ("… Weiterlesen"), or is complete
     again after that, is the same message."""
@@ -238,6 +289,9 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     """content + embed (Discord JSON) for one event – the same for bot and webhook."""
     meta = meta or {}
     it = event.get('item') or {}
+    it = day_item(it) or it
+    # a map only when there is something to show on it (not for "the app is down")
+    has_map = bool(it.get('lines') or it.get('closed') or it.get('pins'))
     kind = event.get('kind')
     title = it.get('title') or 'Störung'
     lines = _line_text(it.get('lines'), meta)
@@ -284,8 +338,10 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
     if url:
         emb['url'] = url
     emb = {k: v for k, v in emb.items() if v is not None}
+    if not has_map:
+        emb.pop('image', None)
     content = '' if kind == 'update' else '📅 **Angekündigt – gilt noch nicht!**' if starts else ('🚨 **Neue MVB-Störung!**' if crit else '💥 **Neue MVB-Meldung!**')
-    return {'content': content, 'embed': emb, 'image': True}
+    return {'content': content, 'embed': emb, 'image': has_map}
 
 
 def send_webhook(url, msg, png=None, image_name='stoerung.png', post=None):
