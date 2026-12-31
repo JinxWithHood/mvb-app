@@ -142,6 +142,19 @@ class NoticeStops(unittest.TestCase):
         got = ns.parse({'title': 'Linien 72 und N9: Umleitung wegen Bauarbeiten', 'desc': d}, b._line_nums)
         self.assertEqual(got['72']['skipped'], ['Schule Nordwest', 'Juliusstraße', 'Lorenzweg', 'Ostrowskistraße', 'Boquet-Graseweg'])
 
+    def test_no_text_freezes_the_reader(self):
+        import time
+        import backend as b
+        stops = {'Alter Markt': (1, 1)}
+        for piece in ('VOLLSPERRUNG HASSELBACHPLATZ ALLE LINIEN ', 'Otto-von-Guericke-Str-', 'A/B/C/', 'Die Haltestellen Alter Markt ', 'AbCdEfGh', 'S-Bahnhof Buckau/Puppentheater, ',
+                      'zwischen Alter Markt und ', 'ab Alter Markt über ', 'Richtung Alter Markt ', 'fahren bis Alter Markt (Tram) / '):
+            for n in (3, 12, 200):
+                m = {'title': 'Linie 1: ' + piece * min(n, 6), 'desc': (piece * n)[:3000], 'id': 'x'}
+                t = time.time()
+                ns.closed_stops(m, stops), ns.via(m, b._line_nums), ns.new_end(m, b._line_nums), ns.parse(m, b._line_nums), ns.way_ends(m, b._line_nums)
+                ns.only_between(m, b._line_nums), ns.one_way(m), ns.stretch(m), ns.ramp(m), ns.sections(m), ns.district(m, stops), b._streets_in(m), b._disruption_kind(m)
+                self.assertLess(time.time() - t, 1, piece)
+
     def test_closed_stop(self):
         import backend as b
         stops = {'Hauptbahnhof/Kölner Platz': (1, 1), 'Hauptbahnhof/Willy-Brandt-Platz': (2, 2), 'S-Bahnhof Neustadt (Tram)': (3, 3), 'Alter Markt': (4, 4)}

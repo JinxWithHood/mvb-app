@@ -80,8 +80,8 @@ def closed_stops(item, stops):
     a stop. The main station has two stops; without a closer name both are meant."""
     out = []
     for sent in re.split(r'(?<=[a-zäöüß)])[.!?]\s+|\n+', f"{item.get('title') or ''}\n{item.get('desc') or ''}"):
-        m = (re.search(r'(?:^|\b(?:haltestellen?|bereich|am|der|die|den|dem|ist|sind)\s+)([A-ZÄÖÜ][\wäöüß./-]*(?:\s*[/-]?\s*[A-ZÄÖÜ][\wäöüß./-]*)*)\s+(?:ist\s+|sind\s+|derzeit\s+|aktuell\s+|voll\s?|komplett\s+)*(?:gesperrt|nicht\s+befahrbar)', sent)
-             or re.search(r'(?:Voll)?[Ss]perrung\s+(?:am\s+|an\s+der\s+|der\s+|des\s+|im\s+Bereich\s+)?(?:Haltestelle\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s*[/-]?\s*[A-ZÄÖÜ][\wäöüß./-]*)*)', sent))
+        m = (re.search(r'(?:^|\b(?:haltestellen?|bereich|am|der|die|den|dem|ist|sind)\s+)([A-ZÄÖÜ][\wäöüß./-]*(?:\s+(?:[/-]\s+)?[A-ZÄÖÜ][\wäöüß./-]*)*)\s+(?:ist\s+|sind\s+|derzeit\s+|aktuell\s+|voll\s?|komplett\s+)*(?:gesperrt|nicht\s+befahrbar)', sent)
+             or re.search(r'(?:Voll)?[Ss]perrung\s+(?:am\s+|an\s+der\s+|der\s+|des\s+|im\s+Bereich\s+)?(?:Haltestelle\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+(?:[/-]\s+)?[A-ZÄÖÜ][\wäöüß./-]*)*)', sent))
         if not m:
             continue
         name = re.sub(r'^(?:Haltestellen?|Linien?)\s+', '', m.group(1)).strip(' .')
@@ -381,7 +381,7 @@ def place_pos(name, text):
 
 
 _END = re.compile(r'\b(?:fahren|fährt|verkehrt|verkehren|enden|endet|wenden|wendet)\b(?P<mid>[^.!?]{0,40}?)\b(?:bis|zum|zur|nach|an\s+der|am|in)\s+'
-                  r'(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s*/\s*[A-ZÄÖÜ][\wäöüß.-]*|\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
+                  r'(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(?P<to>[A-ZÄÖÜ][\wäöüß./-]*(?:\s+/\s*[A-ZÄÖÜ][\wäöüß.-]*|\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*)')
 
 
 _END_ROUND = re.compile(r'\b(?:(?:wird|werden)\s+(?:\w+\s+)?|[Uu]mleitung\s+|leiten\s+(?:\w+\s+)?um:?\s+)(?:bis\s+)?(?:[Zz]um|[Zz]ur|[Nn]ach|[Bb]is)\s+(?:Haltestelle\s+)?'

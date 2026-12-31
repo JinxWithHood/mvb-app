@@ -5941,8 +5941,9 @@ def _disr_line_keys(item, known, main_only=False):
 def _runs_away(points, ref_segs, limit=80, min_len=150):
     """Runs of `points` farther than `limit` m from every segment in ref_segs (each ≥ min_len)."""
     runs, cur = [], []
+    close = plannedway._near_set([q for a, b in ref_segs for q in plannedway._dense([a, b])], limit)
     for p in points:
-        far = not any(routesnap._seg_dist(p, a, b) < limit for a, b in ref_segs)
+        far = not close(p)
         if far:
             cur.append(p)
         else:

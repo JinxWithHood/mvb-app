@@ -257,8 +257,9 @@ def _goes_on(way, row):
 def _off_runs(way, segs):
     """The pieces of a way that are not on the normal one (with the points where they join it)."""
     runs, cur, before = [], [], None
+    close = _near_set([q for a, b in segs for q in _dense([a, b])], 24)
     for q in way + [None]:
-        if q and min(rs._seg_dist(q, a, b) for a, b in segs) > 14:
+        if q and (not close(q) or min(rs._seg_dist(q, a, b) for a, b in segs) > 14):
             cur = cur or ([before] if before else [])
             cur.append(q)
             continue
@@ -397,8 +398,9 @@ def _first_touch(way, side, graph=None):
     segs = list(zip(side, side[1:]))
     if not way or not segs or min(rs._seg_dist(way[0], a, b) for a, b in segs) < 40:
         return way
+    close = _near_set(_dense(side), 20)
     for i, q in enumerate(way[:-3]):
-        if i > 2 and min(rs._seg_dist(q, a, b) for a, b in segs) < 9:
+        if i > 2 and close(q) and min(rs._seg_dist(q, a, b) for a, b in segs) < 9:
             if _goes_on(way[:i + 1], side):
                 return way[:i + 1]
             # can a tram go on outwards from here?
