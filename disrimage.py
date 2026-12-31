@@ -654,6 +654,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     if sv or sk:
         skipped = [(p[0], p[1], n) for n, p in sk.items() if inside(p) and n not in named_set]
     served = [(p[0], p[1], n) for n, p in sv.items() if inside(p) and n not in named_set]
+    # the same stop in another branch, for another line (Landgericht): a ring with its name there too
+    shown = [(n, (x, y)) for x, y, n in served] + [(_clean_stop(q.get('name')), px((q['lat'], q['lon']))) for q in named]
+    for k in keys:
+        for t in (item.get('served') or {}).get(k) or []:
+            n, p = _clean_stop(t[0]), px(t[1:3]) if t[1] is not None else None
+            if p and inside(p) and all(n != m or math.hypot(p[0] - q[0], p[1] - q[1]) * mpp > 60 * 1 for m, q in shown):
+                served.append((p[0], p[1], n))
+                shown.append((n, p))
     for x, y, n in served:
         rr = 7.5 * SS
         d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=(255, 255, 255, 255), outline=GREEN + (255,), width=int(3.4 * SS))

@@ -47,6 +47,16 @@ class Planned(unittest.TestCase):
         w = rs.path_around(g, [52.12, 11.601], [52.12, 11.619], {(u, v) for u, v in g.segs if g.pts[u][0] == g.pts[v][0] == 52.12 and 11.605 <= min(g.pts[u][1], g.pts[v][1]) and max(g.pts[u][1], g.pts[v][1]) <= 11.615}, 8000)
         self.assertIsNone(w)                           # right angles only: nothing to go round
 
+    def test_the_platform_in_the_right_branch(self):
+        # the first platform lies in a dead end beside the way: no running in and straight back out
+        stub = [[52.117, 11.610], [52.1155, 11.610]]
+        g = rs.tram_graph({'tracks': [N, S, stub], 'generated': 'stub'})
+        wrong, right = [52.1158, 11.610], [52.117, 11.6095]
+        a, c = [52.117, 11.606], [52.117, 11.614]
+        self.assertLess(min(p[0] for r in plannedway.plan(g, [N], [a, wrong, c], []) for p in r), 52.1165)
+        runs = plannedway.plan(g, [N], [a, [wrong, right], c], [])
+        self.assertGreater(min(p[0] for r in runs for p in r), 52.1168)
+
     def test_stop_with_two_platforms(self):
         runs = plannedway.plan(self.g, [N], [[52.117, 11.606], [52.117, 11.614]], [])
         got = plannedway.along(runs, [N], {'Platz': [[52.13, 11.61], [52.117, 11.610]], 'Oben': [[52.12, 11.61], [52.117, 11.612]]})

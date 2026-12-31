@@ -233,24 +233,77 @@ def around(path, normal, site, segs):
     return _off_runs(best, segs) if best and _len(best) < 2500 else []
 
 
+def _spur(way, i):
+    """Does the way run to point i and straight back on the same track? (a tram cannot turn round at a stop)"""
+    lo, hi = i - 1, i + 1
+    while lo >= 0 and hi < len(way):
+        m = next((n for n in range(hi, min(hi + 4, len(way))) if rs.dist(way[lo], way[n]) < 12), None)
+        if m is None:
+            break
+        lo, hi = lo - 1, m + 1
+    return i - 1 - lo >= 3                             # three points = more than 40 m
+
+
 def plan(graph, normal, stops, closed, site=()):
-    """graph: track graph, normal: [[…]] normal way, stops: [[lat, lon], …] extra stops in order,
+    """graph: track graph, normal: [[…]] normal way, stops: extra stops in order, each [lat, lon] or
+    [[lat, lon], …] when the stop has platforms on several tracks (Landgericht: one in each branch),
     closed: [[…]] closed street, site: where the problem is. -> runs that leave the normal way."""
     segs = [(a, b) for r in normal for a, b in zip(r, r[1:])]
     if not graph or not segs:
         return []
     path = _finder(graph, closed)
-    pts = [p for p in stops if min(rs._seg_dist(p, a, b) for a, b in segs) > 60]
-    if not pts:                                        # the named places are on the normal way anyway: just round the problem
-        return around(path, normal, list(site) or _mid_of(closed or []), segs) if stops and closed else []
-    mid = []
+    known = {}
+
+    def quick(a, b):
+        key = (*a[:2], *b[:2])
+        if key not in known:
+            known[key] = path(a, b)
+        return known[key]
+    quick.shut = path.shut
+    places = [p if isinstance(p[0], (list, tuple)) else [p] for p in stops]
+    # one of its platforms lies on the normal way: no stop of the way round
+    on = [min(rs._seg_dist(p, a, b) for p in ps for a, b in segs) <= 60 for ps in places]
+    # … but it tells in which branch its neighbour lies ("über Landgericht, Südring")
+    for n, ps in enumerate(places):
+        side = next((places[m] for m in (n + 1, n - 1) if 0 <= m < len(places) and on[m]), None)
+        if side and not on[n] and len(ps) > 1:
+            to = min(side, key=lambda p: min(rs._seg_dist(p, a, b) for a, b in segs))
+            size = {tuple(p): _len(quick(p, to) or []) or 1e9 for p in ps}
+            ps.sort(key=lambda p: size[tuple(p)])
+    places = [ps for ps, o in zip(places, on) if not o]
+    site = list(site) or _mid_of(closed or [])
+    if not places:                                     # the named places are on the normal way anyway: just round the problem
+        return around(quick, normal, site, segs) if stops and closed else []
+    use, first = [0] * len(places), None
+    for _ in range(12):
+        way, at = _over(quick, normal, [ps[u] for ps, u in zip(places, use)], site)
+        if first is None:
+            first = way
+        bad = next((n for n, i in enumerate(at) if len(places[n]) > 1 and _spur(way, i)), None)
+        if way and bad is None:
+            return _off_runs(way, segs)
+        bad = bad if bad is not None else next((n for n, ps in enumerate(places) if len(ps) > use[n] + 1), None)
+        if bad is None:
+            break
+        if use[bad] + 1 < len(places[bad]):            # the wrong platform: try the next one
+            use[bad] += 1
+        elif way and len(places) > 1:                  # none is on this way
+            del places[bad], use[bad]
+        else:
+            break
+    return _off_runs(first, segs) if first else []
+
+
+def _over(path, normal, pts, site):
+    """-> (the way over the points from the normal way and back to it, [index of each point in it])"""
+    mid, at = [], [0]
     for a, b in zip(pts, pts[1:]):
         p = path(a, b)
         if not p:
-            return []
+            return [], []
         mid += p[1:]
+        at.append(len(mid))
     ends = []                                          # leave before the problem, come back behind it
-    site = list(site) or _mid_of(closed or [])
     for before, after in _sides([_through(normal, site)], site):
         for x, y in ((before, after), (after, before)):
             out = lambda s: s[::-1] if s is before else s
@@ -261,10 +314,10 @@ def plan(graph, normal, stops, closed, site=()):
         allp = [q for r in normal for q in _dense(r, 60)]
         h, t = _nearest(path, pts[0], allp), _nearest(path, pts[-1], allp)
         if not h or not t:
-            return []
+            return [], []
         ends = [(h, t)]
     head, tail = min(ends, key=lambda e: _len(e[0]) + _len(e[1]))
-    return _off_runs(head[::-1] + mid + tail[1:], segs)
+    return head[::-1] + mid + tail[1:], [len(head) - 1 + i for i in at]
 
 
 def _remember(f):
