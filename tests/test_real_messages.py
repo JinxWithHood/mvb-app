@@ -124,5 +124,21 @@ class RealMessages(unittest.TestCase):
         self.assertNotIn('Hasselbachplatz (Tram/Bus)', gone)
         self.assertEqual(it['pins'][0]['label'], 'Westerhüsen')
 
+    def test_loops_through_the_city(self):
+        self.messages['nico'] = {'id': 'nico', 'title': 'Linien 1, 8, 9 und 10: Unfall Nicolaiplatz', 'desc':
+                                 'Wir fahren gefolgt:\n\nLinie 1:\nNord: Kannenstieg -> Zoo/Pettenkoferstr.\nSüd: Sudenburg -> AOK -> S-Bahnhof Neustadt -> Agenetenstr. -> Sudenburg\n\n'
+                                 'Linie 8:\nWesterhüsen -> Hauptbahnhof/Willy-Brandt-Platz -> Verkehrsbetriebe -> Westerhüsen\n\n'
+                                 'Linie 9:\nNord: Neustädter See -> Rothensee\nSüd: Reform -> Listemannstr. -> S-Bahnhof Neustadt -> AOK -> Reform\n\n'
+                                 'Linie 10:\nNord: Barleber See -> Neustädter See\nSüd: Sudenburg -> Leiterstr. -> City Carre -> Hauptbahnhof/Kölner Platz -> Große Diesdorfer Str. -> Sudenburg'}
+        it = self.build('nico')
+        self.assertEqual(it['lines'], ['tram:1', 'tram:8', 'tram:9', 'tram:10'])      # the 8 is a tram, also on a day without it
+        served = {k: [x[0] for x in v] for k, v in it['served'].items()}
+        for k in ('tram:1', 'tram:9'):                 # round by Listemannstr. and Agnetenstr., no turning on the spot
+            self.assertTrue({'Listemannstr.', 'Am Nordpark', 'Agnetenstr.'} <= set(served[k]), k)
+        self.assertIn('Leiterstr.', served['tram:8'])
+        self.assertTrue({'City Carré', 'Arndtstr.', 'Westring', 'Liebknechtstr.'} <= set(served['tram:10']))
+        self.assertEqual([len(it['split'][k]) for k in ('tram:1', 'tram:8', 'tram:9', 'tram:10')], [2, 1, 2, 2])
+        self.assertNotIn('Diesdorf', [n['name'] for n in it['stops']])
+
     def test_unclear_way_is_not_drawn(self):
         self.assertNotIn('tram:10', self.build('eiskel')['planned'])

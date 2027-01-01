@@ -100,7 +100,7 @@ class WaysTest(unittest.TestCase):
         amo = ['AMO/Steubenallee', 52.1148, 11.6297, 0]
         before = day(datetime.datetime(2027, 1, 8, 12), NORMAL, [jord])
         self.assertEqual((before['starts'], before['detour']), ('2027-01-11', {}))
-        self.assertEqual(before['lines'][:1], ['line:3'])
+        self.assertEqual(before['lines'][:1], ['tram:3'])
         self.assertIn('Angekündigt', df.message({'kind': 'new', 'item': before})['content'])
         now = day(datetime.datetime(2027, 1, 11, 12), BUCKAU, [amo])
         self.assertEqual(set(asked), {'Hallische Straße'})

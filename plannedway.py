@@ -139,13 +139,29 @@ def part(graph, normal, site, tip, places, back=False):
     segs, all_ = list(zip(side, side[1:])), [(a, b) for r in normal for a, b in zip(r, r[1:])]
     off = lambda p, ss=segs: min(rs._seg_dist(p, a, b) for a, b in ss)
     at = lambda p: min(range(len(side)), key=lambda n: rs.dist(side[n], p))
-    path = _finder(graph, (), far=True)
+    find, seen = _finder(graph, (), far=True), {}
+
+    def path(a, b):
+        k = (*a[:2], *b[:2])
+        if k not in seen:
+            seen[k] = find(a, b)
+        return seen[k]
+    path.shut = find.shut
+
+    def onward(way, go):
+        """go(path) from the end of way, without turning round on the spot there."""
+        w = go(path)
+        if w and len(way) > 8 and _spur(way + w[1:], len(way) - 1):
+            x = go(_finder(graph, [way[-40:-6]], far=True))
+            if x and _len(x) < _len(w) + 3000 and not _spur(way + x[1:], len(way) - 1):
+                return x
+        return w
     if len(places) == 1 and not back and min(off(p) for p in places[0]) < 80:       # turns at a stop of its own way
         p = min(places[0], key=off)
         w = _nearest(path, p, [q for q in side if rs.dist(q, p) < 250]) if off(p) > 20 else None
         return [], w[-1] if w and _len(w) < 300 else side[at(p)]
     best = None
-    for pick in itertools.islice(itertools.product(*[ps[:3] for ps in places]), 60):
+    for pick in itertools.islice(itertools.product(*[ps[:6 if len(places) > 1 and len(ps) > 4 else 3] for ps in places]), 90):
         way = []
         if off(pick[0]) > 60:
             h = _nearest(path, pick[0], side)
@@ -153,7 +169,7 @@ def part(graph, normal, site, tip, places, back=False):
                 continue
             way = _first_touch(h, side[::-1], graph)[::-1]
         for a, b in zip(pick, pick[1:]):
-            w = path(a, b)
+            w = onward(way, lambda f: f(a, b))
             if not w:
                 way = None
                 break
@@ -161,11 +177,29 @@ def part(graph, normal, site, tip, places, back=False):
         if not way:
             continue
         if back and off(pick[-1]) > 60:
-            t = _nearest(path, pick[-1], side)
+            t = onward(way, lambda f: _nearest(f, pick[-1], side))
             if not t:
                 continue
             way = way + _first_touch(t, side[::-1], graph)[1:]
-        cost = _len(way) + 2000 * sum(1 for p in pick[:-1] if _spur(way, min(range(len(way)), key=lambda n: rs.dist(way[n], p))))
+        if back and len(pick) > 1:                     # a loop: it can neither come nor go the way it has to drive the other way round
+            home = side[:max(0, min(at(p) for p in pick) - 5)]
+            for first in (True, False):
+                w = way if first else way[::-1]
+                p = w[0]
+                if off(p) > 60 or not home:
+                    continue
+                h = side[max(0, at(p) - 20):at(p) + 1]
+                if len(h) > 8 and _spur(_dense(h) + w[1:], len(_dense(h)) - 1):
+                    x = _nearest(_finder(graph, [w[6:60]], far=True), p, home)
+                    x = _first_touch(x, side[::-1], graph) if x else None
+                    if not x or _spur(x[::-1] + w[1:], len(x) - 1):
+                        way = None
+                        break
+                    w = x[::-1] + w[1:]
+                    way = w if first else w[::-1]
+            if not way:
+                continue
+        cost = _len(way) + 2000 * sum(1 for p in (pick if back else pick[:-1]) if _spur(way, min(range(len(way)), key=lambda n: rs.dist(way[n], p))))
         if best is None or cost < best[0]:
             best = (cost, way)
     if not best:
@@ -558,4 +592,4 @@ def _remember(f):
     return g
 
 
-plan, new_end, along, bypassed = (_remember(f) for f in (plan, new_end, along, bypassed))
+plan, new_end, along, bypassed, part, away = (_remember(f) for f in (plan, new_end, along, bypassed, part, away))

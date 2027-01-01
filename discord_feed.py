@@ -338,13 +338,15 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         span = ' '.join(([f"ab {de(it['from'])}"] if it.get('from') and not it.get('until') else [f"{de(it['from'])}"] if it.get('from') else [])
                         + ([f"bis {de(it['until'])}"] if it.get('until') else []))
         fields.append({'name': 'Zeitraum', 'value': span, 'inline': True})
-    rows = []
+    rows, round_ = [], []
     for k, two in (it.get('split') or {}).items():
         no = (meta.get(k) or {}).get('short') or k.partition(':')[2]
         plain = lambda x: re.sub(r' *[(](?:Tram|Bus|Tram/Bus)[)]$', '', str(x or '?'))
-        rows += [f'**{no} {label}:** ' + (' → '.join(map(plain, chain)) if chain else f'{plain(home)} ↔ {plain(end)}') for label, home, end, chain in two]
+        (rows if len(two) > 1 else round_).extend([f"**{f'{no} {label}'.strip()}:** " + (' → '.join(map(plain, chain)) if chain else f'{plain(home)} ↔ {plain(end)}') for label, home, end, chain in two])
     if rows:
         fields.append({'name': '✂️ Linie geteilt', 'value': _clip('\n'.join(rows), 1000), 'inline': False})
+    if round_:
+        fields.append({'name': '🔁 Fährt zurzeit so', 'value': _clip('\n'.join(round_), 1000), 'inline': False})
     rows = []
     for k, ends in (it.get('ends') or {}).items():
         if k in (it.get('split') or {}):

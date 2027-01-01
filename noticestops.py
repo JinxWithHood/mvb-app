@@ -437,9 +437,15 @@ def _by_line(sent):
 _PART = re.compile(r'^\W*(?:Linie\s+(?P<no>N?\d+)\s*[,:–-]?\s*)?(?:(?:Teil|Ast|Abschnitt)\s+)?(?P<part>Nord|Süd|Ost|West)(?:ast|teil|abschnitt|seite|en)?\s*:\s*(?P<rest>.+)$', re.I)
 
 
+def _dot(name):
+    name = name.strip(' .')
+    return re.sub(r'(?<=[Ss]tr)$', '.', name)
+
+
 def parts(item, line_nums):
     """A line cut in two: "Linie 1 / Nord: Kannenstieg – Neustädter See / Süd: Sudenburg – Zoo"
-    -> {'1': [('Nord', ['Kannenstieg', 'Neustädter See']), ('Süd', ['Sudenburg', 'Zoo'])]}"""
+    -> {'1': [('Nord', ['Kannenstieg', 'Neustädter See']), ('Süd', ['Sudenburg', 'Zoo'])]}
+    A whole way written with arrows, without Nord / Süd, comes as one part: {'8': [('', ['Westerhüsen', …])]}"""
     out, cur = {}, line_nums(item.get('title'))
     text = re.sub(r'(?<=\S)[ \t]+(?=(?:Nord|Süd|Ost|West)(?:ast|teil|abschnitt)?\s*:)', '\n', spaced(item.get('desc')))
     for row in re.split(r'\n+', text):
@@ -447,15 +453,19 @@ def parts(item, line_nums):
         if not m:
             h = re.match(r'^\W*(Linien?\s+N?\d[\dN,\s]*(?:und\s+N?\d+)?)\s*(?::|$)', row)
             cur = line_nums(h.group(1)) if h else cur
+            whole = [_dot(x) for x in re.split(r'\s*(?:-+>|→)\s*', row[h.end():] if h else row)]
+            if len(whole) > 2 and all(re.match(r'[A-ZÄÖÜ]', x) and len(x) < 45 for x in whole):      # "Westerhüsen -> … -> Westerhüsen"
+                for n in cur:
+                    out.setdefault(n, []).append(('', whole))
             continue
         rest = re.sub(r'\b(?:fährt|fahren|verkehrt|verkehren|pendelt|pendeln|die|bahnen|bahn|nur|von|zwischen|haltestellen?|und\s+zurück)\b\s*', '', m.group('rest'), flags=re.I)
         rest = re.sub(r'^\s*(?:bis|nach|zum|zur)\s+(?:zum\s+|zur\s+)?', '', rest.strip(' .'))
         names = [x.strip(' .') for x in re.split(r'\s*(?:<?-+>|<-+>?|<>|↔|→|–|—)\s*|\s+-\s+|\s+(?:bis|nach|und)\s+(?:zum\s+|zur\s+)?', rest) if x.strip(' .')]
-        names = [re.sub(r'^(?:bis|nach|zum|zur|der|dem)\s+', '', x) for x in names]
+        names = [_dot(re.sub(r'^(?:bis|nach|zum|zur|der|dem)\s+', '', x)) for x in names]
         if names and all(re.match(r'[A-ZÄÖÜ]', x) for x in names):
             for n in line_nums('Linie ' + m.group('no')) if m.group('no') else cur:
                 out.setdefault(n, []).append((m.group('part').capitalize(), names))
-    return {n: v for n, v in out.items() if len(v) > 1}
+    return {n: v for n, v in out.items() if len(v) > 1 or not v[0][0]}
 
 
 def new_end(item, line_nums, every=()):

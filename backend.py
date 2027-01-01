@@ -5933,7 +5933,7 @@ def _disr_line_keys(item, known, main_only=False):
     keys = []
     for n in nums:
         k = next((k for k in (f'tram:{n}', f'bus:{n}') if k in known), None)
-        k = k or (f'bus:{n}' if n.startswith('N') else f'line:{n}')   # not on the map right now: still show it
+        k = k or (f'bus:{n}' if n.startswith('N') else f'tram:{n}' if n in LINE_COLORS and len(n) < 3 and int(n) < 20 else f'line:{n}')   # not on the map right now: still show it
         if k not in keys:
             keys.append(k)
     return keys
@@ -6172,9 +6172,9 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     text = f"{item.get('title') or ''} {item.get('desc') or ''}"
     low, loose = re.sub(r'\s+', ' ', text.lower()), noticestops.flat(f"{item.get('title') or ''} | {item.get('desc') or ''}")
     named = []
-    for nm, (lat, lon) in stops.items():
+    for nm, (lat, lon) in stops.items():               # "Diesdorf" is not meant by "Große Diesdorfer Str."
         nm = re.sub(r'\s*\((tram|bus|tram/bus)\)$', '', nm, flags=re.I)
-        hit = nm.lower() in low if len(nm) >= 5 else len(nm) >= 3 and nm.isupper() and noticestops.has_word(text, nm)   # "AOK"
+        hit = nm.lower() in low and bool(re.search(re.escape(nm.lower()) + r'(?!er\b)', low)) if len(nm) >= 5 else len(nm) >= 3 and nm.isupper() and noticestops.has_word(text, nm)   # "AOK"
         if not hit and '/' in nm:                      # "S-Bahnhof Buckau" of "S-Bahnhof Buckau/Puppentheater"
             hit = any(len(x) >= 10 and noticestops.has_word(low, x) and sum(x in o.lower().split('/') for o in stops) == 1
                       for x in nm.lower().split('/'))
@@ -6379,6 +6379,35 @@ def _known_lines():
     return lines
 
 
+def _with_osm(lines, item, net):
+    """lines, plus the trams a message names that have not been seen lately (the 8 does not run on a holiday):
+    their usual way comes from OpenStreetMap, their stops from the other lines beside it."""
+    more = {}
+    for l in (net or {}).get('lines') or []:
+        n = str(l.get('ref'))
+        k = f'tram:{n}'
+        if k in more or any(s.get('pts') for s in ((lines.get(k) or {}).get('shapes') or {}).values()) or n not in _line_nums(f"{item.get('title')}\n{item.get('desc')}"):
+            continue
+        way = []
+        for seg in l.get('segs') or []:                # the pieces end at the two platforms of a stop
+            join = routesnap.tram_graph(net).path(way[-1], seg[0]) if way and routesnap.dist(way[-1], seg[0]) > 30 else []
+            if join is None or (join and _poly_len(join) > 700):
+                way = []
+                break
+            way += [list(p) for p in join] + [list(p) for p in seg]
+        if len(way) < 2 or _poly_len(way) < 1500:
+            continue
+        close = plannedway._near_set(plannedway._dense(way), 40)
+        st = {}
+        for kk, e in lines.items():
+            for nm, p in (e.get('stops') or {}).items() if kk.startswith('tram:') and not _dfeed.is_night(kk) else ():
+                if close(p):
+                    st.setdefault(nm, [p[0], p[1]])
+        more[k] = {'key': k, 'short': n, 'line': n, 'type': 'tram', 'color': LINE_COLORS.get(n, '#64748b'), 'stops': st,
+                   'shapes': {'0': {'ts': 0, 'pts': way}}}
+    return {**lines, **more} if more else lines
+
+
 def _runs_today(key):
     """Is this line out today? Its way may only be remembered from other days (holiday timetable)."""
     now = datetime.datetime.now(local_tz)
@@ -6546,7 +6575,7 @@ def _slow_stretch(item, lines, keys, named=()):
 
 def _build_disruption_map(items, keep=True):
     """keep=False: only try something out (/stoerung_test), the live map must not see it."""
-    lines = _known_lines()
+    every_line = lines = _known_lines()
     net = _snap_network() or {}
     today = datetime.datetime.now(local_tz).date()
     stops = {}
@@ -6557,6 +6586,7 @@ def _build_disruption_map(items, keep=True):
     out = []
     for it in items:
         done = _stats_mod._looks_done(it)
+        lines = _with_osm(every_line, it, net)
         keys, detour, closed, named, pins = [], {}, {}, [], []
         net_lines, learned = _normal_lines(it.get('id'), net)
         begin = normalways.start_date(it, today)
@@ -6623,10 +6653,18 @@ def _build_disruption_map(items, keep=True):
             shut = [r for rs_ in closed.values() for r in rs_ if len(r) > 1]
             try:
                 oneway = noticestops.one_way(it)
+                halves = noticestops.parts(it, _line_nums)
                 vias = noticestops.via(it, _line_nums, every)
                 newend = noticestops.new_end(it, _line_nums, every)
                 same = noticestops.same_as(it, _line_nums)
-                halves, away_to = noticestops.parts(it, _line_nums), noticestops.far_end(it, _line_nums)
+                away_to = noticestops.far_end(it, _line_nums)
+                for n_, rows_ in list(halves.items()):           # from one end of the line to the other: just a way round
+                    w_ = plannedway.main_ways([s['pts'] for s in _fresh_shapes(lines.get(f'tram:{n_}') or {})])
+                    at_ = [next((x for x in noticestops.locate([nm], stops) if x[1] is not None), None) for nm in (rows_[0][1][0], rows_[0][1][-1])]
+                    if len(rows_) == 1 and w_ and all(at_) and routesnap.dist(at_[0][1:3], at_[1][1:3]) > 1500 \
+                            and all(min(routesnap.dist(x[1:3], e) for r in w_ for e in (r[0], r[-1])) < 900 for x in at_):
+                        vias[n_] = rows_[0][1][1:-1]
+                        del halves[n_]
                 pair = noticestops.only_between(it, _line_nums)
                 for n_, two in pair.items():           # "nur zwischen Sudenburg und Betriebshof Nord": one of them is the usual end
                     at_ = [x for x in noticestops.locate(two, stops) if x[1] is not None]
@@ -6672,10 +6710,18 @@ def _build_disruption_map(items, keep=True):
                     known = {re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', n, flags=re.I): p for n, p in (lines.get(k, {}).get('stops') or {}).items()}
                     n_ = k.split(':', 1)[1]
                     if n_ in halves:                   # the line is cut in two: every half has its own turning point
-                        got, tips = [], [e for r in way for e in (r[0], r[-1])]
+                        got, tips, streets = [], [e for r in way for e in (r[0], r[-1])], {}
                         site = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins] or area_pts
                         for label, names in halves[n_]:
-                            at_ = [[_plain_stop(x[0]), x[1], x[2]] for nm in names for x in noticestops.locate([nm], {**stops, **tram_stops}) if x[1] is not None]      # one by one: a loop names its end twice
+                            at_ = [[_plain_stop(x[0]), x[1], x[2]] for nm in names for x in noticestops.locate([nm], {**stops, **tram_stops})]      # one by one: a loop names its end twice
+                            for x in at_[1:-1]:        # "… -> Große Diesdorfer Str. -> …": a street on the way
+                                if x[1] is None and _STREET_RE.search(x[0]):
+                                    pts_ = [p for g in _street_geometry(_norm_street(x[0])) or [] for p in plannedway._dense(g, 40)]
+                                    pts_ = [p for p in pts_ if routesnap.tram_graph(net).project(p, 25) and (not site or routesnap.dist(p, site[0]) < 9000)]
+                                    if pts_:
+                                        streets[x[0]] = [pts_[int((len(pts_) - 1) * f)] for f in (0, .2, .4, .6, .8, 1)]
+                                        x[1:] = streets[x[0]][2]
+                            at_ = [x for x in at_ if x[1] is not None]
                             if len(at_) != len(names):
                                 break
                             axis = 1 if label in ('Ost', 'West') else 0
@@ -6692,12 +6738,13 @@ def _build_disruption_map(items, keep=True):
                                     at_ = at_[1:]
                             if back:
                                 at_ = at_[:-1]
-                            res = plannedway.part(routesnap.tram_graph(net), way, site, tip, [_all_platforms(x[0], x[1:3], platforms) for x in at_], back)
+                            res = plannedway.part(routesnap.tram_graph(net), way, site, tip, [streets.get(x[0]) or _all_platforms(x[0], x[1:3], platforms) for x in at_], back)
                             if res:
                                 home = min(known.items(), key=lambda t: routesnap.dist(t[1], tip), default=(None, None))[0]
                                 got.append((label, home, _right_platform(at_[-1], platforms, res[0] or way), res, back, chain))
-                        if len(got) == 2 and len(halves[n_]) == 2:
-                            mid = plannedway.gap(way, got[0][3][1], got[1][3][1])
+                        if len(got) == len(halves[n_]) < 3:
+                            far_tip = max(tips, key=lambda e: routesnap.dist(e, min(tips, key=lambda q: routesnap.dist(q, known.get(got[0][1]) or got[0][3][1]))))
+                            mid = plannedway.gap(way, got[0][3][1], got[1][3][1] if len(got) > 1 else far_tip)
                             runs = [r for g in got for r in g[3][0]]
                             if runs:
                                 planned[k] = runs
@@ -6971,7 +7018,7 @@ def _disruption_png(item, sample=False):
     lines = {k: {'short': e.get('short'), 'type': e.get('type'), 'color': e.get('color'),
                  'shapes': [s['pts'] for s in _fresh_shapes(e)],
                  'stops': [[n, ll[0], ll[1]] for n, ll in (e.get('stops') or {}).items()]}
-             for k, e in _known_lines().items() if not _dfeed.is_night(k)}
+             for k, e in _with_osm(_known_lines(), item, _snap_network()).items() if not _dfeed.is_night(k)}
     # the OSM route counts as "normal" only while the live way really differs because of this message
     net = {'tram:' + ref: segs for ref, segs in _normal_lines(item.get('id'))[0].items()}
     regular = {k: net[k] for k in (item.get('detour') or {}) if net.get(k)}
