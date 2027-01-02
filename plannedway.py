@@ -415,10 +415,10 @@ def _spur(way, i):
     return i - 1 - lo >= 3                             # three points = more than 40 m
 
 
-def plan(graph, normal, stops, closed, site=(), fix=(None, None)):
+def plan(graph, normal, stops, closed, site=(), fix=(None, None), turns=()):
     """graph: track graph, normal: [[…]] normal way, stops: extra stops in order, each [lat, lon] or
     [[lat, lon], …] when the stop has platforms on several tracks (Landgericht: one in each branch),
-    closed: [[…]] closed street, site: where the problem is. -> runs that leave the normal way."""
+    closed: [[…]] closed street, site: where the problem is, turns: ends of lines, a tram can turn round there. -> runs that leave the normal way."""
     segs = [(a, b) for r in normal for a, b in zip(r, r[1:])]
     if not graph or not segs:
         return []
@@ -453,12 +453,13 @@ def plan(graph, normal, stops, closed, site=(), fix=(None, None)):
     fix = (frst[0] if frst else None, last[0] if last else None)
     if not places:                                     # the named places are on the normal way anyway: just round the problem
         return around(quick, normal, site, segs) if stops and closed else []
+    loop = lambda p: any(rs.dist(p, t) < 200 for t in turns)
     use, first = [0] * len(places), None
     for _ in range(12):
         way, at = _over(quick, normal, [ps[u] for ps, u in zip(places, use)], site, fix, graph)
         if first is None:
             first = way
-        bad = next((n for n, i in enumerate(at) if (len(places[n]) > 1 or len(places) > 1) and _spur(way, i)), None)
+        bad = next((n for n, i in enumerate(at) if (len(places[n]) > 1 or len(places) > 1) and _spur(way, i) and not loop(way[i])), None)
         if way and bad is None and len(places) == 1 and _spur(way, at[0]):
             break
         if way and bad is None:
@@ -477,7 +478,7 @@ def plan(graph, normal, stops, closed, site=(), fix=(None, None)):
             way = _round_trip(graph, quick, normal, p, closed, site)
             if way:
                 return _off_runs(way, segs)
-    return [] if first and any(_spur(first, i) for i in at) else _off_runs(first, segs) if first else []
+    return [] if first and any(_spur(first, i) and not (len(places) > 1 and loop(first[i])) for i in at if i < len(first)) else _off_runs(first, segs) if first else []
 
 
 def _round_trip(graph, path, normal, p, closed, site):

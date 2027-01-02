@@ -140,5 +140,17 @@ class RealMessages(unittest.TestCase):
         self.assertEqual([len(it['split'][k]) for k in ('tram:1', 'tram:8', 'tram:9', 'tram:10')], [2, 1, 2, 2])
         self.assertNotIn('Diesdorf', [n['name'] for n in it['stops']])
 
+    def test_turning_at_the_end_of_another_line(self):
+        self.messages['planck'] = {'id': 'planck', 'title': 'Linie 2 und 5: Störung an der Planckstr.', 'desc':
+                                   'Wir fahren gefolgt:\nLinie 2: Ab Hasselbachplatz über Landgericht, Am Fuchsberg, Raifeisenstr., Leipziger Chaussee, S-Bahnhof Buckau nach Westerhüsen\n'
+                                   'Linie 5: Ab Hasselbachplatz über Landgericht, Am Fuchsberg, Wiener Str. nach Klinikum Olvenstedt'}
+        it = self.build('planck')
+        served = [x[0] for x in it['served']['tram:2']]
+        for x in ('Landgericht', 'Am Fuchsberg', 'Raiffeisenstr.', 'Leipziger Chaussee (Quittenweg)', 'Dodendorfer Str.'):
+            self.assertIn(x, served)
+        self.assertNotIn('Leipziger Chaussee', served)
+        self.assertEqual(it['ends'], {})               # it goes on to Westerhüsen
+        self.assertIn('Planckstr.', [x[0] for x in it['skipped']['tram:2']])
+
     def test_unclear_way_is_not_drawn(self):
         self.assertNotIn('tram:10', self.build('eiskel')['planned'])

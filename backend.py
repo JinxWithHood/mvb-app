@@ -6459,6 +6459,13 @@ def _heading(oneway, stops):
     return (hit[1:3], away) if hit else (None, False)
 
 
+def _turning_places(net):
+    """Where tram lines end, so where a tram can turn round ("über Raiffeisenstr., Leipziger Chaussee, S-Bahnhof Buckau").
+    Hauptbahnhof is no such place, it is only the end of a short run on the map."""
+    return [list(p) for l in (net or {}).get('lines') or [] if l.get('segs')
+            for name, p in ((l.get('from'), l['segs'][0][0]), (l.get('to'), l['segs'][-1][-1])) if 'Hauptbahnhof' not in str(name)]
+
+
 def _plain_stop(name):
     return re.sub(r'\s*\((Tram|Bus|Tram/Bus)\)$', '', str(name or ''), flags=re.I)
 
@@ -6821,7 +6828,7 @@ def _build_disruption_map(items, keep=True):
                                for nm in (noticestops.way_ends(it, _line_nums).get(n_) or (None, None))]
                         segs_ = [(a, b) for w in way for a, b in zip(w, w[1:])]
                         fix = [f if f and min(routesnap._seg_dist(p, a, b) for p in f for a, b in segs_) < 80 else None for f in fix]
-                        runs = plannedway.plan(routesnap.tram_graph(net), way, over, avoid, site, tuple(fix)) if over else []
+                        runs = plannedway.plan(routesnap.tram_graph(net), way, over, avoid, site, tuple(fix), _turning_places(net)) if over else []
                         # every place the message names itself must lie on the way found - else it is not this way
                         table = {noticestops.norm(x) for v_ in noticestops._STRETCH.values() for x in v_}
                         on_ = segs_ + [(a, b) for r in runs for a, b in zip(r, r[1:])]
@@ -6837,8 +6844,10 @@ def _build_disruption_map(items, keep=True):
                     planned[k] = runs
                     if not listed:
                         extra = plannedway.along(runs, way, platforms)
+                        extra = [x for x in extra if not any(y[0].startswith(_plain_stop(x[0]) + ' (') and y[0] != x[0] and routesnap.dist(x[1:3], y[1:3]) < 150 for y in extra)]      # one stop under two names
                         if extra:
                             served[k] = extra
+                            named = [n for n in named if not any(y[0].startswith(_plain_stop(n['name']) + ' (') and routesnap.dist([n['lat'], n['lon']], y[1:3]) < 150 for y in extra)]
                             derived.append(k)
                     lost = plannedway.beyond(way, runs, site) if site else []
                     if lost:                           # the line turns back, its end is not served
