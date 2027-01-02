@@ -14,8 +14,10 @@ tiles   – tiles(layer, z, x, y) -> PNG/JPEG-Bytes oder None; layer 'base' | 'l
 import datetime
 import io
 import math
+import os
 import re
 
+import discord_feed  # what kind of message it is
 import pin  # fonts + colour helpers
 
 W, H = 1280, 720          # final size (16:9 – Discord shows it big)
@@ -30,15 +32,8 @@ INK = (17, 24, 39)
 MUTED = (100, 110, 122)
 CARD = (255, 255, 255)
 
-KIND_LABEL = {
-    'blocked': 'Gleis blockiert', 'closure': 'Sperrung',    'parked': 'Falschparker',
-    'accident': 'Unfall', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
-    'event': 'Veranstaltung', 'defect': 'Technische Störung', 'delay': 'Verzögerungen', 'weather': 'Unwetter', 'other': 'Störung',
-}
-
-
 def kind_name(item):
-    return KIND_LABEL.get(item.get('kind') or 'other', 'Störung')
+    return discord_feed.sign(item)[1]
 
 
 # ---------------------------------------------------------------- projection (Web Mercator, like the tiles)
@@ -309,14 +304,138 @@ def _chip(d, x, y, text, fill, fg, font, pad=10, r=None, anchor='mm', outline=No
     return box
 
 
-def _warn_icon(d, x, y, s, color):
-    """Little warning triangle (the pin of the live map)."""
-    d.ellipse((x - s, y - s, x + s, y + s), fill=color, outline=(255, 255, 255), width=int(s * 0.18))
-    k = s * 0.55
-    d.polygon([(x, y - k * 1.05), (x - k, y + k * 0.75), (x + k, y + k * 0.75)], fill=(255, 255, 255))
-    d.line([(x, y - k * 0.4), (x, y + k * 0.18)], fill=color, width=max(2, int(s * 0.16)))
-    rr = s * 0.08
-    d.ellipse((x - rr, y + k * 0.42 - rr, x + rr, y + k * 0.42 + rr), fill=color)
+def _bez(*pts, n=14):
+    """Closed outline from cubic curves: start, then (c1, c2, end) again and again."""
+    out, p0 = [pts[0]], pts[0]
+    for i in range(1, len(pts), 3):
+        a, b, c = pts[i:i + 3]
+        for t in (k / n for k in range(1, n + 1)):
+            u = 1 - t
+            out.append(tuple(u ** 3 * p0[j] + 3 * u * u * t * a[j] + 3 * u * t * t * b[j] + t ** 3 * c[j] for j in (0, 1)))
+        p0 = c
+    return out
+
+
+def _sign(d, name, x, y, s, color):
+    """The sign for a kind of message: white on a round coloured field of radius s."""
+    white = (255, 255, 255, 255)
+    color = tuple(color[:3]) + (255,)
+    d.ellipse((x - s, y - s, x + s, y + s), fill=color, outline=white, width=max(1, int(s * 0.12)))
+    P = lambda *q: [(x + a * s, y + b * s) for a, b in q]
+    poly = lambda q, c=white: d.polygon(P(*q), fill=c)
+    oval = lambda cx, cy, rx, ry=None, c=white: d.ellipse(P((cx - rx, cy - (ry or rx)), (cx + rx, cy + (ry or rx))), fill=c)
+    rect = lambda a, b, c_, e, r=0, c=white: d.rounded_rectangle(P((a, b), (c_, e)), radius=r * s, fill=c)
+
+    def line(q, w, c=white):
+        q, r = P(*q), w * s / 2
+        d.line(q, fill=c, width=max(1, int(w * s)), joint='curve')
+        for a, b in (q[0], q[-1]):
+            d.ellipse((a - r, b - r, a + r, b + r), fill=c)
+
+    if name == 'fire':
+        poly(_bez((.06, -.74), (.12, -.42), (.5, -.22), (.5, .18), (.5, .5), (.28, .68), (0, .68), (-.3, .68), (-.5, .48), (-.5, .16),
+                  (-.5, -.06), (-.38, -.22), (-.3, -.34), (-.26, -.2), (-.2, -.14), (-.12, -.1), (-.16, -.34), (-.1, -.58), (.06, -.74)))
+        poly(_bez((.03, .02), (.06, .16), (.23, .22), (.23, .4), (.23, .55), (.12, .62), (0, .62), (-.13, .62), (-.23, .54), (-.23, .4),
+                  (-.23, .24), (-.04, .2), (.03, .02)), color)
+    elif name == 'police':                             # the blue light on the roof
+        poly(_bez((-.34, .3), (-.34, -.34), (-.2, -.36), (0, -.36), (.2, -.36), (.34, -.34), (.34, .3), (.34, .3), (-.34, .3), (-.34, .3)))
+        rect(-.5, .34, .5, .54, .06)
+        for q in (((0, -.72), (0, -.54)), ((-.5, -.52), (-.38, -.38)), ((.5, -.52), (.38, -.38)), ((-.7, -.08), (-.52, -.06)), ((.7, -.08), (.52, -.06))):
+            line(q, .11)
+    elif name == 'medical':
+        rect(-.19, -.6, .19, .6, .05)
+        rect(-.6, -.19, .6, .19, .05)
+    elif name == 'bomb':
+        oval(-.12, .2, .42)
+        line(((.14, -.1), (.24, -.22)), .2)
+        line(_bez((.24, -.24), (.3, -.4), (.38, -.42), (.44, -.36)), .08)
+        for q in (((.46, -.62), (.46, -.54)), ((.68, -.38), (.6, -.37)), ((.6, -.18), (.55, -.24))):
+            line(q, .07)
+        oval(-.28, .04, .09, c=color)
+    elif name == 'accident':                           # a car and the crash
+        poly(_bez((-.72, .34), (-.74, .1), (-.66, .04), (-.5, .02), (-.4, -.26), (-.34, -.3), (-.2, -.3), (.0, -.3), (.06, -.26), (.2, .0), (.34, .04), (.4, .1), (.4, .34), (.4, .34), (-.72, .34), (-.72, .34)))
+        poly(((-.38, .0), (-.3, -.18), (-.17, -.18), (-.17, .0)), color)
+        poly(((-.09, .0), (-.09, -.18), (-.03, -.18), (.08, .0)), color)
+        for cx in (-.44, .12):
+            oval(cx, .36, .17, c=color)
+            oval(cx, .36, .115)
+        poly([(.5 + math.cos(a * math.pi / 8 + .2) * (.3 if a % 2 == 0 else .14), -.28 + math.sin(a * math.pi / 8 + .2) * (.3 if a % 2 == 0 else .14)) for a in range(16)])
+    elif name in ('parked', 'blocked'):                # a car from the front; parked wrongly: with a P
+        dx, dy, k = (-.16, .14, .84) if name == 'parked' else (0, -.02, 1)
+        q = lambda *v: [(a * k + dx, b * k + dy) for a, b in v]
+        poly(q((-.5, .36), (-.5, .02), (-.42, -.06), (-.3, -.42), (.3, -.42), (.42, -.06), (.5, .02), (.5, .36)))
+        poly(q((-.29, -.06), (-.21, -.3), (.21, -.3), (.29, -.06)), color)
+        for a in (-.33, .33):
+            oval(*q((a, .15))[0], .085 * k, c=color)
+            (ax, ay), (bx, by) = q((a - .12, .3), (a + .12, .5))
+            rect(ax, ay, bx, by, .04)
+        if name == 'parked':
+            oval(.44, -.4, .31, c=color)
+            oval(.44, -.4, .26)
+            d.text((x + .445 * s, y - .4 * s), 'P', font=pin._font('Bold', max(6, .42 * s)), fill=color, anchor='mm')
+        else:
+            line(((-.58, .6), (.58, .6)), .09)
+    elif name == 'closure':
+        rect(-.58, -.16, .58, .16, .04)
+    elif name == 'construction':                       # a traffic cone
+        poly(((-.09, -.62), (.09, -.62), (.38, .4), (-.38, .4)))
+        rect(-.58, .4, .58, .56, .05)
+        for a, b in ((-.34, -.18), (.04, .2)):
+            wa, wb = .09 + (a + .62) * .285, .09 + (b + .62) * .285
+            poly(((-wa, a), (wa, a), (wb, b), (-wb, b)), color)
+    elif name == 'event':
+        poly([(math.sin(a * math.pi / 5) * (.66 if a % 2 == 0 else .28), .04 - math.cos(a * math.pi / 5) * (.66 if a % 2 == 0 else .28)) for a in range(10)])
+    elif name == 'defect':                             # a spanner
+        line(((-.42, .42), (.2, -.2)), .24)
+        oval(.3, -.3, .31)
+        poly(((.24, -.24), (.28, -.44), (.5, -.64), (.64, -.5), (.44, -.28)), color)
+        oval(-.42, .42, .06, c=color)
+    elif name == 'power':
+        poly(((.14, -.7), (-.4, .1), (-.04, .1), (-.16, .7), (.4, -.14), (.04, -.14)))
+    elif name == 'water':
+        poly(_bez((0, -.68), (.12, -.4), (.46, -.1), (.46, .2), (.46, .48), (.24, .66), (0, .66), (-.24, .66), (-.46, .48), (-.46, .2), (-.46, -.1), (-.12, -.4), (0, -.68)))
+        d.arc(P((-.28, -.04), (.28, .48)), 95, 170, fill=color, width=max(1, int(.09 * s)))
+    elif name == 'snow':
+        for n in range(6):
+            a = n * math.pi / 3 + math.pi / 6
+            at = lambda r, t=0: (math.cos(a + t) * r, math.sin(a + t) * r)
+            line(((0, 0), at(.62)), .1)
+            line((at(.36), at(.56, .38)), .08)
+            line((at(.36), at(.56, -.38)), .08)
+    elif name == 'weather':                            # a cloud with lightning
+        for cx, cy, r in ((-.3, -.1, .25), (.02, -.26, .32), (.34, -.08, .24)):
+            oval(cx, cy, r)
+        rect(-.5, -.14, .54, .16, .15)
+        poly(((.06, .2), (-.18, .5), (-.02, .5), (-.1, .76), (.2, .42), (.04, .42), (.14, .2)))
+    elif name == 'delay':
+        oval(0, 0, .6)
+        oval(0, 0, .47, c=color)
+        line(((0, -.3), (0, .02), (.2, .16)), .11)
+    else:                                              # the little warning triangle
+        poly(((0, -.6), (-.58, .43), (.58, .43)))
+        line(((0, -.22), (0, .1)), .13, color)
+        oval(0, .27, .075, c=color)
+
+
+_sev_img = {}
+
+
+def _sev_sign(size, state):
+    """The SEV sign (bus instead of tram): as it is, grey and crossed out, or with a question mark."""
+    from PIL import Image, ImageDraw
+    if 'src' not in _sev_img:
+        with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'public', 'assets', 'sev.png'), 'rb') as f:
+            _sev_img['src'] = Image.open(io.BytesIO(f.read())).convert('RGBA')
+    im = _sev_img['src'].resize((size, size), Image.LANCZOS)
+    if state == 'no':
+        alpha = im.getchannel('A')
+        im = Image.merge('RGBA', (*[im.convert('L').point(lambda v: int(v * .55 + 105))] * 3, alpha))
+        d = ImageDraw.Draw(im)
+        m = size * .1
+        d.line([(m, size - m), (size - m, m)], fill=(255, 255, 255, 255), width=int(size * .2))
+        d.line([(m, size - m), (size - m, m)], fill=RED + (255,), width=int(size * .11))
+        im.putalpha(alpha)
+    return im
 
 
 def _clean_stop(n):
@@ -692,7 +811,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         return not any(b[0] - 2 * SS < x < b[2] + 2 * SS and b[1] < y < b[3] for x, y in rails)
 
     for x, y in pin_px:                                # keep the pin's place free for the labels
-        taken.append((x - 20 * SS, y - 56 * SS, x + 20 * SS, y))
+        taken.append((x - 22 * SS, y - 60 * SS, x + 22 * SS, y))
 
     # labels on the closure / diversion
     for street, runs in (item.get('closed') or {}).items():
@@ -845,8 +964,8 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     # the pin (kind of problem)
     for x, y in pin_px:
         if 0 < x < W * SS and 0 < y < H * SS:
-            _warn_icon(d, x, y - 34 * SS, 17 * SS, pcol + (255,))
-            d.polygon([(x - 7 * SS, y - 20 * SS), (x + 7 * SS, y - 20 * SS), (x, y - 8 * SS)], fill=pcol + (255,))
+            d.polygon([(x - 8 * SS, y - 23 * SS), (x + 8 * SS, y - 23 * SS), (x, y - 8 * SS)], fill=pcol + (255,))
+            _sign(d, discord_feed.sign(item)[0], x, y - 38 * SS, 20 * SS, pcol)
 
     # ---- the strip at the bottom
     leg = []
@@ -981,17 +1100,40 @@ def _head(item, lines, pcol, now, sample):
     also = [k for k in (item.get('also') or [])[:6] if k in lines]      # run there too, but are not in the message
     note, also_t = 'Alle Linien, hier fahren:' if item.get('net') and own else '', 'dort auch:'
     test_w = d.textlength('TEST', font=f_kind) + 14 * SS if sample else 0
-    top_w = 27 * SS + d.textlength(kind, font=f_kind) + (10 * SS + test_w if sample else 0)
+    top_w = 32 * SS + d.textlength(kind, font=f_kind) + (10 * SS + test_w if sample else 0)
     bad_w = (d.textlength(note, font=f_sub) + 8 * SS if note else 0) + sum(bwid(k) + 5 * SS for k in own)
     bad_w += (10 * SS + d.textlength(also_t, font=f_sub) + 7 * SS + sum(bwid(k) + 5 * SS for k in also)) if also else 0
     one = top_w + 14 * SS + bad_w <= max(most, max(d.textlength(t, font=f_head) for t in rows))      # kind and lines side by side
     w = max([d.textlength(t, font=f_head) for t in rows] + [d.textlength(sub, font=f_sub), top_w + 14 * SS + bad_w if one else max(top_w, bad_w)]) + 2 * px_
+    sev = discord_feed.sev(item)
+    sev_t = {'yes': 'SEV fährt', 'no': 'Kein SEV', 'check': 'SEV in Prüfung'}.get(sev)
+    if sev == 'yes' and item.get('starts'):            # announced: not running yet
+        sev_t = f"SEV ab {str(item['starts'])[8:10]}.{str(item['starts'])[5:7]}."
+    f_sev = pin._font('Bold', 11.5 * SS)
+    sev_w = max(58 * SS, d.textlength(sev_t, font=f_sev)) if sev else 0
+    main = w                                           # the sign for the replacement buses stands right of it
+    w += sev_w + 14 * SS + px_ if sev else 0
     h = 2 * py_ + 26 * SS + (0 if one else 31 * SS) + 7 * SS + 27 * SS * len(rows) + 19 * SS
     d.rounded_rectangle((m, m + 3 * SS, m + w, m + h + 3 * SS), radius=12 * SS, fill=(15, 23, 42, 46))
     d.rounded_rectangle((m, m, m + w, m + h), radius=12 * SS, fill=CARD + (250,), outline=(209, 213, 219, 255), width=SS)
     x, y = m + px_, m + py_ + 13 * SS
-    _warn_icon(d, x + 10 * SS, y, 11 * SS, pcol + (255,))
-    x += 27 * SS
+    if sev:
+        lx = m + main
+        d.line([(lx, m + 12 * SS), (lx, m + h - 12 * SS)], fill=(226, 229, 234, 255), width=int(1.2 * SS))
+        mid, size = lx + 14 * SS + sev_w / 2, 58 * SS
+        top = m + (h - size - 20 * SS) / 2
+        im.alpha_composite(_sev_sign(size, sev), (int(mid - size / 2), int(top)))
+        d = ImageDraw.Draw(im)
+        if sev != 'no':                                # a tick or a question mark in the corner
+            r, cx, cy = 11 * SS, mid + size / 2 - 3 * SS, top + size - 4 * SS
+            d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=(GREEN if sev == 'yes' else AMBER) + (255,), outline=CARD + (255,), width=2 * SS)
+            if sev == 'yes':
+                d.line([(cx - 4.5 * SS, cy), (cx - 1.2 * SS, cy + 3.6 * SS), (cx + 4.8 * SS, cy - 3.8 * SS)], fill=CARD + (255,), width=int(2.6 * SS), joint='curve')
+            else:
+                d.text((cx, cy), '?', font=pin._font('Bold', 15 * SS), fill=CARD + (255,), anchor='mm')
+        d.text((mid, top + size + 13 * SS), sev_t, font=f_sev, fill={'yes': (21, 128, 61), 'no': (185, 28, 28)}.get(sev, (180, 83, 9)) + (255,), anchor='mm')
+    _sign(d, discord_feed.sign(item)[0], x + 11 * SS, y, 14 * SS, pcol)
+    x += 32 * SS
     d.text((x, y), kind, font=f_kind, fill=(pcol if pcol == RED else (180, 83, 9)) + (255,), anchor='lm')      # amber is too pale for letters
     x += d.textlength(kind, font=f_kind) + 10 * SS
     if sample:

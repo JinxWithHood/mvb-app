@@ -77,6 +77,34 @@ class FeedTest(unittest.TestCase):
         self.assertEqual(p['allowed_mentions'], {'parse': []})
 
 
+class SignTest(unittest.TestCase):
+    def test_sign(self):
+        import discord_feed as f
+        for kind, title, want in (('police', 'Umleitung wegen eines Feuerwehreinsatzes', 'fire'), ('police', 'Polizeieinsatz am Hbf', 'police'), ('police', 'Notarzteinsatz', 'medical'),
+                                  ('accident', 'Unfall', 'accident'), ('defect', 'Störung an der Oberleitung', 'power'), ('defect', 'Fahrzeugstörung', 'defect'), ('other', 'Störung', 'other')):
+            self.assertEqual(f.sign({'kind': kind, 'title': title, 'desc': ''})[0], want, title)
+        self.assertEqual(f.sign({'kind': 'accident', 'title': 'Unfall', 'desc': 'Die Feuerwehr ist vor Ort.'})[0], 'accident')
+
+    def test_sev(self):
+        import discord_feed as f
+        for text, want in (('Wir leiten um zum Neustädter See. SEV aktuell nicht möglich.', 'no'), ('Ein Bus fährt SEV zwischen Diesdorf und Westring.', 'yes'),
+                           ('Die Einrichtung eines Schienenersatzverkehrs (SEV) wird geprüft.', 'check'), ('Es gibt keinen Ersatzverkehr.', 'no'), ('Wir leiten um.', None),
+                           ('Aktualisierung, 7.50 Uhr:Ein Bus kann nun SEV fahren. Wir bitten um Geduld.\nSEV wird geprüft.', 'yes'), ('SEV kann leider nicht gefahren werden', 'no'),
+                           ('Linien 3, 9 und SEV 40: Vom 11.01. bis 07.02.', 'yes')):
+            self.assertEqual(f.sev({'title': '', 'desc': text}), want, text)
+
+    def test_every_sign_can_be_drawn(self):
+        import disrimage
+        from PIL import Image, ImageDraw
+        import discord_feed as f
+        for name in {s[1] for s in f._SIGNS} | set(f.KIND_LABEL):
+            im = Image.new('RGBA', (80, 80))
+            disrimage._sign(ImageDraw.Draw(im), name, 40, 40, 34, disrimage.RED)
+            self.assertGreater(sum(1 for p in im.getdata() if p == (255, 255, 255, 255)), 150, name)
+        for state in ('yes', 'no', 'check'):
+            self.assertEqual(disrimage._sev_sign(58, state).size, (58, 58))
+
+
 class ImageTest(unittest.TestCase):
     def test_renders_even_without_geometry(self):
         import disrimage

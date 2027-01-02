@@ -23,6 +23,47 @@ EMOJI = {'construction': '🚧', 'accident': '🚨', 'police': '🚨', 'event': 
          'delay': '🐌', 'weather': '🌩️', 'other': '⚠️'}
 KIND_LABEL = {'accident': 'Unfall', 'parked': 'Falschparker', 'blocked': 'Gleis blockiert', 'closure': 'Sperrung', 'police': 'Polizei-/Rettungseinsatz', 'construction': 'Bauarbeiten',
               'event': 'Veranstaltung', 'defect': 'Technische Störung', 'delay': 'Verzögerungen', 'weather': 'Unwetter', 'other': 'Störung'}
+# finer than the kind of the live map: what exactly is going on (sign, name, emoji)
+_SIGNS = (
+    ('police', 'bomb', 'Bombenfund', '💣', r'bombe|weltkriegs|kampfmittel'),
+    ('police', 'fire', 'Feuerwehreinsatz', '🚒', r'feuerwehr|\bbrand\b|\bbrennt|\bfeuer\b'),
+    ('police', 'medical', 'Rettungseinsatz', '🚑', r'rettungs|notarzt|personenschaden|medizinisch'),
+    ('police', 'police', 'Polizeieinsatz', '🚓', r'polizei'),
+    ('defect', 'power', 'Stromstörung', '⚡', r'oberleitung|fahrleitung|stromausfall|stromversorgung'),
+    ('defect', 'water', 'Rohrbruch', '💧', r'rohrbruch'),
+    ('weather', 'snow', 'Schnee und Glätte', '❄️', r'glätte|schnee|\beis\b|\bvereis'),
+    ('weather', 'water', 'Hochwasser', '🌊', r'hochwasser|überflut'),
+    ('other', 'fire', 'Brand', '🔥', r'\bbrand\b|\bbrennt|\bfeuer\b'),
+)
+
+
+def sign(item):
+    """-> (name of the sign in the picture, what to call it, emoji). The title counts more than the text."""
+    kind = item.get('kind') or 'other'
+    for text in (item.get('title') or '', item.get('desc') or ''):
+        for k, s, label, emoji, rx in _SIGNS:
+            if k == kind and re.search(rx, text, re.I):
+                return s, label, emoji
+    return kind, KIND_LABEL.get(kind, 'Störung'), EMOJI.get(kind, '⚠️')
+
+
+_SEV = re.compile(r'\bSEV\b|Schienenersatz|Ersatzverkehr|Ersatzbus', re.I)
+
+
+def sev(item):
+    """Do buses run instead? 'yes' | 'no' | 'check' (is being looked into) | None (the message does not say).
+    Updates stand on top of a message, so the first sentence about it counts."""
+    for s in re.split(r'(?<=[a-zäöüß)]{2}[.!?])\s+|\n', f"{item.get('desc') or ''}\n{item.get('title') or ''}"):
+        if not _SEV.search(s):
+            continue
+        if re.search(r'nicht\s+(?:möglich|eingerichtet|geplant|verfügbar|fahren|angeboten)|\bkann\b[^.]{0,40}\bnicht\b|\bkein(?:e[nrs]?)?\b[^.]{0,25}(?:SEV|ersatz)|\bohne\s+(?:SEV|schienenersatz|ersatz)|eingestellt|beendet|entfällt', s, re.I):
+            return 'no'
+        if re.search(r'geprüft|\bprüfen|angefragt|in\s+(?:Planung|Vorbereitung|Organisation)|organisier|wird\s+(?:gerade\s+|derzeit\s+|aktuell\s+)?(?:vorbereitet|geplant)', s, re.I):
+            return 'check'
+        return 'yes'
+    return None
+
+
 RED, AMBER, GREEN, BLUE = 0xDC2626, 0xF59E0B, 0x16A34A, 0x2563EB
 
 
@@ -316,7 +357,7 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
             emb['url'] = url
         return {'content': '', 'embed': emb, 'image': False}
     crit = bool(it.get('critical')) or it.get('kind') in ('accident', 'police')
-    emoji = EMOJI.get(it.get('kind') or 'other', '⚠️')
+    _, art, emoji = sign(it)
     starts = None
     try:
         starts = datetime.date.fromisoformat(it.get('starts') or '')
@@ -328,7 +369,7 @@ def message(event, meta=None, app_url='', image_name='stoerung.png'):
         fields.append({'name': 'Linien', 'value': '🚋 **Alle Linien** im Stadtgebiet' + (f'\nDirekt vor Ort: {lines}' if lines else ''), 'inline': True})
     elif lines:
         fields.append({'name': 'Linien', 'value': lines, 'inline': True})
-    fields.append({'name': 'Art', 'value': KIND_LABEL.get(it.get('kind') or 'other', 'Störung'), 'inline': True})
+    fields.append({'name': 'Art', 'value': art, 'inline': True})
     if it.get('time') and it.get('time') != 'Aktuell':
         fields.append({'name': 'Gemeldet', 'value': str(it.get('time'))[:60], 'inline': True})
     de = lambda x: '.'.join(reversed(x.split('-')))

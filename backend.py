@@ -7151,7 +7151,7 @@ def bot_test():
         trams = [k for k in it['lines'] if k.startswith('tram:')]
         understood = {
             'Linien': ('alle im Stadtgebiet' + (f" (dort: {short(it['lines'])})" if it['lines'] else '')) if it.get('net') else short(it['lines']),
-            'Art': _dfeed.KIND_LABEL.get(it['kind'], 'Störung'),
+            'Art': _dfeed.sign(it)[1],
             'Ort': ', '.join(dict.fromkeys([*it['closed'], *[p['label'] for p in it['pins'] if p.get('label')]])) or '–',
             'Fährt dort auch': short(it['also']),
             'Weg gefunden': short([k for k in it['lines'] if it['planned'].get(k) or it['detour'].get(k) or it['cut'].get(k)]),
