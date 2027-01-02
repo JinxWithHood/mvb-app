@@ -6205,7 +6205,8 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
     at_stop = {noticestops.flat(_plain_stop(n)) for k in keys if k.startswith('tram:') for n in (lines.get(k, {}).get('stops') or {})}
     if not re.search(r'sperr|bauarbeit|baustelle|neubau|einbahn', text, re.I):
         found = [(st, 'other' if r == 'closed' and noticestops.flat(st) in at_stop else r) for st, r in found]
-    for name, spots in noticestops.closed_stops(item, stops):     # "Hauptbahnhof gesperrt": the tracks at the stop(s)
+    span = {noticestops.norm(x) for x in noticestops.stretch(item) or ()}      # "Sperrung Südring ↔ Sudenburg" does not close the stop Südring
+    for name, spots in [c for c in noticestops.closed_stops(item, stops) if noticestops.norm(c[0]) not in span]:     # "Hauptbahnhof gesperrt": the tracks at the stop(s)
         geo = []
         for p in spots:
             for kk, e in lines.items():
@@ -6225,8 +6226,14 @@ def _disruption_geometry(item, lines, net_lines, stops, geocode=_street_geometry
         if geo and re.search(r'\bvom?\s+(?:der\s+)?' + re.escape(between[0]) + r'\s+[Rr]ichtung', f"{item.get('title')} {item.get('desc')}"):
             geo = [g[:max(8, int(len(g) * .6))] for g in geo]              # "vom Hasselbachplatz Richtung Alter Markt": not up to there
         if geo:
+            for x, said in zip(ends_, between):        # "Sudenburg", not "Sudenburg, Kroatenweg"
+                x[0] = said if x[0].startswith(said + ',') else x[0]
             closed[' – '.join(re.sub(r'\s*\(.*\)$', '', x[0]) for x in ends_)] = [_thin(g, 15) for g in geo]
             m = geo[0][len(geo[0]) // 2]
+            for n in named:                            # "Unfall am Eiskellerplatz – Sperrung Südring ↔ Sudenburg": there it happened
+                if not pins and noticestops.norm(n['name']) not in {noticestops.norm(x) for x in between} and re.search(r'\b(?:an|am|in|im|bei|beim|auf|Höhe)\s+(?:der\s+|dem\s+|Haltestelle\s+)*' + re.escape(re.sub(r'\s*\(.*\)$', '', n['name'])), f"{item.get('title')} {item.get('desc')}") \
+                        and min(routesnap.dist([n['lat'], n['lon']], q) for q in geo[0]) < 200:
+                    pins = [{'lat': n['lat'], 'lon': n['lon'], 'label': n['name']}]
             pins = pins or [{'lat': m[0], 'lon': m[1], 'label': 'zwischen ' + ' und '.join(re.sub(r'\s*\(.*\)$', '', x[0]) for x in ends_)}]
             found = [(st, 'other' if r == 'closed' else r) for st, r in found]
     for name, along in noticestops.sections(item):   # "Breiter Weg Nordabschnitt"

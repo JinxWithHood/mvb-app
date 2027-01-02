@@ -347,11 +347,21 @@ _STRETCH_OF = re.compile(r'\bzwischen\s+(?:den\s+Haltestellen\s+|der\s+Haltestel
                          r'(?:dem\s+|der\s+)?([A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ(][\wäöüß./()-]*)*)')
 
 
+_ARROWED = re.compile(r'(?:\b(?:[Ss]perrung|[Gg]esperrt|[Uu]nterbrechung|[Uu]nterbrochen|[Ss]trecken?(?:abschnitt|sperrung)?)\s*:?\s+(?P<a>[A-ZÄÖÜ][\wäöüß./-]*(?: [A-ZÄÖÜ(][\wäöüß./()-]*){0,4})\s+(?:↔|<-*>|[–—-])\s+|'
+                      r'(?P<b>[A-ZÄÖÜ][\wäöüß./-]*(?: [A-ZÄÖÜ(][\wäöüß./()-]*){0,4})\s*(?:↔|<-*>)\s*)(?P<z>[A-ZÄÖÜ][\wäöüß./-]*(?: [A-ZÄÖÜ(][\wäöüß./()-]*){0,4})')
+_ROUND = re.compile(r'\b[vV]o[mn]\s+(?:der\s+)?(?P<home>[A-ZÄÖÜ][^,.:;\n]{2,45}?)\s+über\s+(?P<way>[A-ZÄÖÜ][^:;\n]{2,200}?)\s+(?:wieder\s+)?zurück\s+(?:zum|zur|nach|bis)\s+(?:zum\s+|zur\s+)?(?P<end>[A-ZÄÖÜ][^,.:;\n]{2,45})')
+
+
 def stretch(item):
     """('Westring', 'Diesdorf') from "Der Streckenabschnitt zwischen Westring und Diesdorf ist gesperrt" /
     "Störung zwischen S-Bahnhof Südost und Westerhüsen" - not from "Ein Bus fährt SEV zwischen …"."""
     for s_ in re.split(r'(?<=[A-Za-zäöüß)][.!?])\s+(?=[A-ZÄÖÜ])|\n+', f"{item.get('title') or ''}\n{spaced(item.get('desc'))}"):
         m = _STRETCH_OF.search(s_) or re.search(r'\bvom?\s+(?:der\s+)?([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)\s+[Rr]ichtung\s+([A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*(?:\s+[A-ZÄÖÜ](?:[\wäöüß-]|(?<=tr)\.)*)*)', s_)
+        if not m:                                      # "Sperrung Südring ↔ Sudenburg"
+            m = _ARROWED.search(s_)
+            if m and re.search(r'sperr|unterbr', s_, re.I) and not re.search(r'\bSEV\b|ersatz|\bbus(?:se)?\b|pendel', s_[:m.end()], re.I):
+                return (m.group('a') or m.group('b')).strip(' .'), m.group('z').strip(' .')
+            m = None
         if m and re.search(r'sperr|störung|unfall|einsatz|unterbroch|nicht\s+(?:bedien|befahr)|schaden|blockier|arbeiten', s_, re.I) \
                 and not re.search(r'\bSEV\b|ersatz|\bbus(?:se)?\b|pendel', s_[:m.end()], re.I):
             return tuple(x.strip(' .') for x in m.groups())
@@ -471,6 +481,14 @@ def parts(item, line_nums):
         if not m:
             h = re.match(r'^\W*(Linien?\s+N?\d[\dN,\s]*(?:und\s+N?\d+)?)\s*(?::|$)', row)
             cur = line_nums(h.group(1)) if h else cur
+            loop = _ROUND.search(row)                  # "vom Kannenstieg über Südring, Jordanstraße und Verkehrsbetriebe zurück zum Kannenstieg"
+            if loop and norm(loop.group('home')) == norm(loop.group('end')):
+                home = loop.group('home').split('/')[0].strip()      # "vom Barleber See/Rothensee": both come the same way
+                over = [_dot(re.sub(r'^(?:die|den|der|das)\s+', '', x.strip())) for x in re.split(r'\s*,\s*|\s+(?:und|sowie)\s+', loop.group('way')) if x.strip()]
+                if over and all(re.match(r'[A-ZÄÖÜ]', x) for x in over):
+                    for n in line_nums(row[:loop.start()]) or cur:
+                        out.setdefault(n, []).append(('', [home, *over, home]))
+                    continue
             whole = [_dot(x) for x in re.split(r'\s*(?:-+>|→)\s*', row[h.end():] if h else row)]
             if len(whole) > 2 and all(re.match(r'[A-ZÄÖÜ]', x) and len(x) < 45 for x in whole):      # "Westerhüsen -> … -> Westerhüsen"
                 for n in cur:

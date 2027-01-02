@@ -161,5 +161,22 @@ class RealMessages(unittest.TestCase):
         self.assertIn('Hochschule Magdeburg-Stendal', [x[0] for x in it['skipped']['tram:6']])
         self.assertEqual(it['pins'], [])               # where the trouble is, the message does not say
 
+    def test_round_trips_back_home(self):
+        self.messages['eis'] = {'id': 'eis', 'title': 'Linien 1 und 10: Umleitung wegen Unfalls', 'desc':
+                                'Linien 1 und 10: Unfall am Eiskellerplatz – Sperrung Südring ↔ Sudenburg. Wir leiten um:\n'
+                                'Linie 1: – vom Kannenstieg über Südring, Jordanstraße und Verkehrsbetriebe zurück zum Kannenstieg\n'
+                                'Linie 10: – vom Barleber See/Rothensee über Südring, Westringbrücke und Arndtstraße zurück zum Barleber See/Rothensee\n'
+                                'Linien 57 und 58 werden zum Südring verlängert.'}
+        it = self.build('eis')
+        self.assertEqual(list(it['closed']), ['Südring – Sudenburg'])          # the stop Südring itself is open
+        self.assertEqual(it['pins'][0]['label'], 'Eiskellerplatz')
+        names = lambda w, k: [x[0] for x in it[w][k]]
+        for k in ('tram:1', 'tram:10'):
+            self.assertIn('Ambrosiusplatz', names('skipped', k))
+            self.assertLess(len(it['skipped'][k]), 7, names('skipped', k))      # only Südring – Sudenburg is left out
+            self.assertEqual(it['ends'].get(k), [])
+        self.assertTrue({'Jordanstr.', 'Landgericht', 'Hasselbachplatz', 'Verkehrsbetriebe'} <= set(names('served', 'tram:1')))
+        self.assertTrue({'Westringbrücke', 'Westring', 'Arndtstr.'} <= set(names('served', 'tram:10')))
+
     def test_unclear_way_is_not_drawn(self):
         self.assertNotIn('tram:10', self.build('eiskel')['planned'])

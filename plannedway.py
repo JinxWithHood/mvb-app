@@ -189,7 +189,8 @@ def part(graph, normal, site, tip, places, back=False):
                 if off(p) > 60 or not home:
                     continue
                 h = side[max(0, at(p) - 20):at(p) + 1]
-                if len(h) > 8 and _spur(_dense(h) + w[1:], len(_dense(h)) - 1):
+                # a few metres twice only mean: the stop has a platform in each branch (Südring), the tram just turns off there
+                if len(h) > 8 and _spur(_dense(h) + w[1:], len(_dense(h)) - 1, 9):
                     x = _nearest(_finder(graph, [w[6:60]], far=True), p, home)
                     x = _first_touch(x, side[::-1], graph) if x else None
                     if not x or _spur(x[::-1] + w[1:], len(x) - 1):
@@ -201,13 +202,13 @@ def part(graph, normal, site, tip, places, back=False):
                 continue
         cost = _len(way) + 2000 * sum(1 for p in (pick if back else pick[:-1]) if _spur(way, min(range(len(way)), key=lambda n: rs.dist(way[n], p))))
         if best is None or cost < best[0]:
-            best = (cost, way)
+            best = (cost, way, pick)
     if not best:
         return None
     runs = _off_runs(best[1], all_)
     if not runs and not any(off(p) < 80 for p in places[-1]):
         return None
-    out = max([at(q) for q in best[1] if off(q) < 25] or [0])
+    out = max([at(q) for q in best[1] if off(q) < 25] + [at(p) for p in best[2] if back and off(p) < 80] or [0])
     return runs, side[out]
 
 
@@ -418,7 +419,7 @@ def around(path, normal, site, segs):
     return _off_runs(best, segs) if best and _len(best) < 2500 else []
 
 
-def _spur(way, i):
+def _spur(way, i, least=3):
     """Does the way run to point i and straight back on the same track? (a tram cannot turn round at a stop)"""
     lo, hi = i - 1, i + 1
     while lo >= 0 and hi < len(way):
@@ -426,7 +427,7 @@ def _spur(way, i):
         if m is None:
             break
         lo, hi = lo - 1, m + 1
-    return i - 1 - lo >= 3                             # three points = more than 40 m
+    return i - 1 - lo >= least                         # three points = more than 40 m
 
 
 def plan(graph, normal, stops, closed, site=(), fix=(None, None), turns=()):
