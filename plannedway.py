@@ -238,6 +238,20 @@ def away(graph, normal, site, lead, places):
     return got[0], d[i:]
 
 
+def behind(normal, ps):
+    """The line leaves its way at a stop (platforms ps), but the message does not say where the trouble is: it lies on the
+    shorter side. -> ([[lat, lon]] just behind the stop, a point before it) or (None, None) when both sides are about as long"""
+    d = max((_dense(r) for r in normal), key=_len, default=[])
+    if len(d) < 30:
+        return None, None
+    i, p = min(((n, p) for n in range(len(d)) for p in ps), key=lambda t: rs.dist(d[t[0]], t[1]))
+    one, two = _len(d[:i + 1]), _len(d[i:])
+    if rs.dist(d[i], p) > 80 or max(one, two) < 1.3 * min(one, two) or min(one, two) < 200:
+        return None, None
+    step = 8 if two < one else -8
+    return [d[max(0, min(len(d) - 1, i + step))]], d[max(0, min(len(d) - 1, i - 2 * step))]
+
+
 def gap(normal, one, two):
     """The piece of the normal way between two points."""
     d = _dense(max(normal, key=_len))

@@ -152,5 +152,14 @@ class RealMessages(unittest.TestCase):
         self.assertEqual(it['ends'], {})               # it goes on to Westerhüsen
         self.assertIn('Planckstr.', [x[0] for x in it['skipped']['tram:2']])
 
+    def test_new_end_without_a_place_of_the_trouble(self):
+        self.messages['fest'] = {'id': 'fest', 'title': 'Linien 5 und 6: Umleitung wegen Veranstaltung', 'desc':
+                                 'Linie 5 fährt ab Listemannstr. nach Alte Neustadt\nLinie 6 fährt ab Heumarkt nach Cracau'}
+        it = self.build('fest')
+        self.assertEqual(it['ends'], {'tram:5': ['Alte Neustadt, Lostauer Str.'], 'tram:6': ['Cracau, Pechauer Platz']})
+        self.assertIn('Askanischer Platz', [x[0] for x in it['skipped']['tram:5']])
+        self.assertIn('Hochschule Magdeburg-Stendal', [x[0] for x in it['skipped']['tram:6']])
+        self.assertEqual(it['pins'], [])               # where the trouble is, the message does not say
+
     def test_unclear_way_is_not_drawn(self):
         self.assertNotIn('tram:10', self.build('eiskel')['planned'])

@@ -392,6 +392,24 @@ def far_end(item, line_nums):
     return out
 
 
+_NAME = r'[A-ZÄÖÜ][\wäöüß./-]*(?:\s+[A-ZÄÖÜ][\wäöüß./-]*|\s*\([^)]*\))*'
+_FROM_TO = re.compile(r'\b[aA]b\s+(?:der\s+|dem\s+)?(?:Haltestelle\s+)?(' + _NAME + r')\s+(?:weiter\s+|direkt\s+|nur\s+)?(?:nach|zum|zur|bis)\s+(?:zum\s+|zur\s+)?(?:Haltestelle\s+)?(' + _NAME + ')')
+
+
+def from_to(item, line_nums):
+    """{'5': ('Listemannstr.', 'Alte Neustadt')} from "Linie 5 fährt ab Listemannstr. nach Alte Neustadt" (no way named)."""
+    out, cur = {}, line_nums(item.get('title'))
+    for row in re.split(r'\n+', spaced(item.get('desc'))):
+        h = _HEAD.match(row)
+        cur = (line_nums(h.group(1)) or cur) if h else cur
+        for s_ in [p for x in re.split(r'(?<=[a-zäöüß\d)][.!?])\s+(?=[A-ZÄÖÜ])', row) for p in _by_line(x)]:
+            m = _FROM_TO.search(s_)
+            if m and not re.search(r'\büber\b|planmäßig|regulär|normal|zurück|wieder|SEV|ersatz|\bbus', s_, re.I):
+                for n in line_nums(s_[:m.start()]) or cur:
+                    out.setdefault(n, (_dot(m.group(1)), _dot(m.group(2))))
+    return out
+
+
 def only_between(item, line_nums):
     """{'10': ['Sudenburg', 'Betriebshof Nord']} from "Die Bahnen fahren nur zwischen Sudenburg und Betriebshof Nord."""
     out = {}

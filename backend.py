@@ -6664,7 +6664,8 @@ def _build_disruption_map(items, keep=True):
                 vias = noticestops.via(it, _line_nums, every)
                 newend = noticestops.new_end(it, _line_nums, every)
                 same = noticestops.same_as(it, _line_nums)
-                away_to = noticestops.far_end(it, _line_nums)
+                away_to, leaves = noticestops.far_end(it, _line_nums), noticestops.from_to(it, _line_nums)
+                away_to = {**{n: z for n, (_, z) in leaves.items()}, **away_to}
                 for n_, rows_ in list(halves.items()):           # from one end of the line to the other: just a way round
                     w_ = plannedway.main_ways([s['pts'] for s in _fresh_shapes(lines.get(f'tram:{n_}') or {})])
                     at_ = [next((x for x in noticestops.locate([nm], stops) if x[1] is not None), None) for nm in (rows_[0][1][0], rows_[0][1][-1])]
@@ -6771,9 +6772,13 @@ def _build_disruption_map(items, keep=True):
                         via_ = noticestops.locate(vias.get(n_) or [], stops)
                         pts_ = over if over and len(over) == len(via_) else []
                         pts_ = [(o['street'] if isinstance(o, dict) else o if isinstance(o[0], (list, tuple)) else [o]) for o in pts_]
-                        start = next((x for x in noticestops.locate([(noticestops.way_ends(it, _line_nums).get(n_) or ('',))[0] or ''], stops) if x[1] is not None), None)
+                        start = next((x for x in noticestops.locate([(noticestops.way_ends(it, _line_nums).get(n_) or leaves.get(n_) or ('',))[0] or ''], stops) if x[1] is not None), None)
                         spot_ = plannedway._mid_of(shut) or [[p['lat'], p['lon']] for p in pins] or area_pts
                         lead = start[1:3] if start else (pts_[0][0] if pts_ else goal_[1:3])
+                        if start and not pts_ and n_ in leaves:      # "ab Listemannstr. nach Alte Neustadt"
+                            pts_ = [_all_platforms(start[0], start[1:3], platforms)]
+                            if not spot_:              # where the trouble is, nobody says: behind that stop, on the clearly shorter side
+                                spot_, lead = plannedway.behind(way, pts_[0])
                         res = plannedway.away(routesnap.tram_graph(net), way, spot_, lead, [*pts_, _all_platforms(goal_[0], goal_[1:3], platforms)]) if spot_ and (pts_ or not vias.get(n_)) else None
                         if res:
                             runs, lost = res
