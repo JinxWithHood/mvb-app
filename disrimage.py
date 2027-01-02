@@ -4,7 +4,7 @@ render(item, lines, regular, tiles=None) zeichnet:
   * den Stadtplan (Esri Canvas, wie in der Live-Karte) – ohne Netz: nur Gleise/Linien als Hintergrund
   * alle anderen Linien blass, die betroffenen Linien kräftig auf ihrem NORMALEN Weg
   * die Sperrung (rot) und gepunktet den Weg, den die Linie JETZT fährt (bis zum Bildrand)
-  * Kopf mit Linien und Art der Störung, Legende, Zeitstempel und Quellenangabe
+  * oben links eine kleine Karte mit Art, Linien und Titel, unten eine schmale Zeile mit Legende und Quellen
 
 item    – ein Eintrag aus /api/disruptions/map  ({'lines', 'closed', 'detour', 'stops', 'pins', 'kind', …})
 lines   – {key: {'short', 'type', 'color', 'shapes': [[[lat, lon], …], …], 'stops': [[name, lat, lon], …]}}
@@ -19,6 +19,7 @@ import re
 import pin  # fonts + colour helpers
 
 W, H = 1280, 720          # final size (16:9 – Discord shows it big)
+FOOT = 32                 # the slim strip at the bottom: legend and sources
 SS = 2                    # vectors are drawn twice as big and scaled down: smooth lines
 TILE = 256
 
@@ -49,7 +50,7 @@ def _wpx(lat, lon, z):
     return x, y
 
 
-def _frame(pts, min_span_m=1400, pad=(120, 190, 120, 100)):
+def _frame(pts, min_span_m=1400, pad=(120, 62, 120, 78)):
     """Zoom + top-left world pixel so that all pts fit into the picture (with room for the overlays)."""
     lat0, lat1 = min(p[0] for p in pts), max(p[0] for p in pts)
     lon0, lon1 = min(p[1] for p in pts), max(p[1] for p in pts)
@@ -66,7 +67,7 @@ def _frame(pts, min_span_m=1400, pad=(120, 190, 120, 100)):
         x1, y0 = _wpx(lat1, lon1, z)
         if x1 - x0 <= W - left - right and y1 - y0 <= H - top - bottom:
             break
-        z -= 0.25
+        z -= 0.125
     x0, y1 = _wpx(lat0, lon0, z)
     x1, y0 = _wpx(lat1, lon1, z)
     cx = (x0 + x1) / 2 - (left - right) / 2
@@ -361,7 +362,12 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         focus = [p for k in keys for sh in (regular.get(k) or lines.get(k, {}).get('shapes') or []) for p in sh]
     if not focus:
         focus = [[52.1306, 11.6290]]                   # Magdeburg, Hauptbahnhof
+    pcol = RED if item.get('critical') or item.get('kind') in ('accident', 'police') else AMBER
+    head, head_w, head_h = _head(item, lines, pcol, now or datetime.datetime.now(), sample)
     z, ox, oy = _frame(focus)
+    under = lambda p: (lambda x, y: x - ox < head_w + 40 and y - oy < head_h + 60)(*_wpx(p[0], p[1], z))
+    if any(under(p) for p in focus):                   # the head must not cover what it is about
+        z, ox, oy = _frame(focus, pad=(120, head_h + 62, 120, 78))
 
     def px(p):
         x, y = _wpx(p[0], p[1], z)
@@ -606,11 +612,11 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             rr = 12 * SS
             d.ellipse((x - rr, y - rr, x + rr, y + rr), fill=RED + (255,), outline=(255, 255, 255, 255), width=3 * SS)
 
-    hy_free = 130 * SS                                 # below the head card
+    hy_free = 8 * SS
     f_lab = pin._font('Bold', 15 * SS)
     f_stop = pin._font('SemiBold', 15 * SS)
     taken = [(x - 6 * SS, y - 6 * SS, x + 6 * SS, y + 6 * SS) for x, y, _ in now_dots]
-    taken.append((0, (H - 262 - (26 if item.get('ends') else 0)) * SS, 304 * SS, H * SS))    # the legend's corner
+    taken.append((0, 0, (head_w + 22) * SS, (head_h + 22) * SS))
 
     # stops on the closed part: not served right now (white dot, red ring)
     cl_px = [q for r in cl_runs for q in _dots(r, 6 * SS)] or [q for run in closed for r in proj(run) for q in r]
@@ -678,9 +684,13 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
 
     def free(b):
         return all(b[2] < a or b[0] > c_ or b[3] < bb or b[1] > e for a, bb, c_, e in taken) and \
-            b[0] > 8 * SS and b[2] < (W - 8) * SS and b[1] > (hy_free) and b[3] < (H - 70) * SS
+            b[0] > 8 * SS and b[2] < (W - 8) * SS and b[1] > (hy_free) and b[3] < (H - FOOT - 6) * SS
 
-    pcol = RED if item.get('critical') or item.get('kind') in ('accident', 'police') else AMBER
+    rails = [q for _, cur, _ in pieces for q in cur[::3]]
+
+    def clear(b):
+        return not any(b[0] - 2 * SS < x < b[2] + 2 * SS and b[1] < y < b[3] for x, y in rails)
+
     for x, y in pin_px:                                # keep the pin's place free for the labels
         taken.append((x - 20 * SS, y - 56 * SS, x + 20 * SS, y))
 
@@ -722,13 +732,14 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     for s in named:
         x, y = px((s['lat'], s['lon']))
         name = _clean_stop(s.get('name'))
+        ink = INK if name in final else (20, 83, 45) if name in sv else (127, 29, 29) if name in sk and name not in partly else INK
         name += f' ({partly[name]})' if name in partly else ''
         tw = d.textlength(name, font=f_stop)
-        for dx, dy in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34),
-                       (18, 6), (-18 - tw / SS, 6), (14, 26), (-14 - tw / SS, 26), (26, 6), (-26 - tw / SS, 6), (26, -14), (-26 - tw / SS, -14)):
+        for strict, dx, dy in ((q, *o) for q in (True, False) for o in ((14, 6), (14, -20), (-14 - tw / SS, 6), (-14 - tw / SS, -20), (-tw / SS / 2, 30), (-tw / SS / 2, -34),
+                       (18, 6), (-18 - tw / SS, 6), (14, 26), (-14 - tw / SS, 26), (26, 6), (-26 - tw / SS, 6), (26, -14), (-26 - tw / SS, -14))):
             b = (x + dx * SS - 3 * SS, y + dy * SS - 16 * SS, x + dx * SS + tw + 3 * SS, y + dy * SS + 4 * SS)
-            if free(b):
-                d.text((x + dx * SS, y + dy * SS), name, font=f_stop, fill=INK + (255,), anchor='ls',
+            if free(b) and (not strict or clear(b)):
+                d.text((x + dx * SS, y + dy * SS), name, font=f_stop, fill=ink + (255,), anchor='ls',
                        stroke_width=int(4 * SS), stroke_fill=(255, 255, 255, 255))
                 taken.append(b)
                 break
@@ -742,10 +753,10 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
         for rows in ([f'{name} {extra}'.strip()], [name, extra]) if extra else ([name],):   # little room: two lines
             tw = max(d.textlength(t, font=f_skip) for t in rows)
             up = 17 * (len(rows) - 1)
-            for dx, dy in ((13, 5), (-13 - tw / SS, 5), (13, -14), (-13 - tw / SS, -14), (13, 24), (-13 - tw / SS, 24),
-                           (-tw / SS / 2, 30), (-tw / SS / 2, -20 - up), (27, 5), (-27 - tw / SS, 5), (27, -14), (-27 - tw / SS, -14)):
+            for strict, dx, dy in ((q, *o) for q in (True, False) for o in ((13, 5), (-13 - tw / SS, 5), (13, -14), (-13 - tw / SS, -14), (13, 24), (-13 - tw / SS, 24),
+                           (-tw / SS / 2, 30), (-tw / SS / 2, -20 - up), (27, 5), (-27 - tw / SS, 5), (27, -14), (-27 - tw / SS, -14), (22, 34), (-22 - tw / SS, 34), (-tw / SS / 2, 42), (8, 38), (-8 - tw / SS, 38))):
                 b = (x + dx * SS - 3 * SS, y + dy * SS - 14 * SS, x + dx * SS + tw + 3 * SS, y + (dy + up + 4) * SS)
-                if free(b):
+                if free(b) and (not strict or clear(b)):
                     for n, t in enumerate(rows):
                         d.text((x + dx * SS, y + (dy + 17 * n) * SS), t, font=f_skip, fill=ink + (255,), anchor='ls',
                                stroke_width=int(3.5 * SS), stroke_fill=(255, 255, 255, 255))
@@ -759,7 +770,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
     f_no = pin._font('Bold', 14 * SS)
     ways = {}
     for x, y, ks in now_dots:
-        if 0 < x < W * SS and hy_free < y < (H - 70) * SS:
+        if 0 < x < W * SS and hy_free < y < (H - FOOT - 6) * SS:
             ways.setdefault(tuple(o for o in lcol if o in ks), []).append((x, y))
     for ks, pts in sorted(ways.items(), key=lambda kv: -len(kv[1])):
         if len(pts) < 8:
@@ -777,7 +788,7 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
                 b = (cx_ - full / 2, cy_ - 16 * SS, cx_ + full / 2, cy_ + 16 * SS)
                 if not free(b):
                     continue
-                d.rounded_rectangle(b, radius=16 * SS, fill=AMBER + (255,), outline=(255, 255, 255, 255), width=int(1.6 * SS))
+                d.rounded_rectangle(b, radius=16 * SS, fill=CARD + (255,), outline=AMBER + (255,), width=int(2.4 * SS))
                 d.text((b[0] + 11 * SS, cy_), 'Umleitung', font=f_lab, fill=INK + (255,), anchor='lm')
                 bx = b[0] + 16 * SS + lab_w
                 for o, t, bw in zip(ks, nos, bws):
@@ -837,149 +848,175 @@ def render(item, lines, regular=None, tiles=None, now=None, sample=False):
             _warn_icon(d, x, y - 34 * SS, 17 * SS, pcol + (255,))
             d.polygon([(x - 7 * SS, y - 20 * SS), (x + 7 * SS, y - 20 * SS), (x, y - 8 * SS)], fill=pcol + (255,))
 
-    # ---- overlays: head, legend, footer
-    f_head = pin._font('Bold', 22 * SS)
-    f_small = pin._font('SemiBold', 14 * SS)
-    f_tiny = pin._font('Medium', 12.5 * SS)
-    # head card: warning icon, kind, line badges, title
-    hx, hy = 18 * SS, 18 * SS
-    kind = KIND_LABEL.get(item.get('kind') or 'other', 'Störung')
-    if item.get('net') and item.get('lines'):
-        kind += ' · dort fährt'                        # the message is about all lines, these run at the place
-    title = str(item.get('title') or 'Störung')
-    max_w = (W - 36) * SS
-    words, rows = title.split(), ['']
-    for wd in words:                                   # up to two lines
-        t_ = (rows[-1] + ' ' + wd).strip()
-        if d.textlength(t_, font=f_head) <= max_w - 90 * SS or not rows[-1]:
-            rows[-1] = t_
-        elif len(rows) < 2:
-            rows.append(wd)
-        else:
-            rows[-1] = t_
-    rows = [pin._fit(d, r, f_head, max_w - 90 * SS) for r in rows]
-    tw_t = max(d.textlength(r, font=f_head) for r in rows)
-    hh = (84 + 30 * (len(rows) - 1)) * SS
-    badges = []
-    for k in (item.get('lines') or [])[:10]:
-        l = lines.get(k) or {}
-        badges.append((str(l.get('short') or k.split(':', 1)[-1]), pin._rgb(l.get('color') or '#64748b')))
-    # trams that run through the same place but are not in the message: hollow badges behind the others
-    also = [(str(lines[k].get('short') or k.split(':', 1)[-1]), pin._rgb(lines[k].get('color'))) for k in (item.get('also') or [])[:6] if k in lines]
-    also_t = 'fährt dort auch:'
-    also_w = 34 * SS + d.textlength(also_t, font=f_tiny) + 8 * SS + sum(max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS) + 6 * SS for t, _ in also) if also else 0
-    bw_sum = also_w + sum(max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS) + 6 * SS for t, _ in badges)
-    head_w = max(tw_t + 80 * SS, d.textlength(kind.upper(), font=f_small) + 96 * SS + bw_sum)
-    head_w = min(head_w, max_w)
-    d.rounded_rectangle((hx + 2 * SS, hy + 4 * SS, hx + head_w + 2 * SS, hy + hh + 4 * SS), radius=16 * SS, fill=(0, 0, 0, 40))
-    d.rounded_rectangle((hx, hy, hx + head_w, hy + hh), radius=16 * SS, fill=CARD + (248,))
-    _warn_icon(d, hx + 36 * SS, hy + hh / 2, 20 * SS, pcol + (255,))
-    tx = hx + 68 * SS
-    d.text((tx, hy + 28 * SS), kind.upper(), font=f_small, fill=pcol + (255,), anchor='lm')
-    bx = tx + d.textlength(kind.upper(), font=f_small) + 12 * SS
-    for t, c in badges:
-        bw = max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS)
-        if bx + bw > hx + head_w - 12 * SS:
-            break
-        d.rounded_rectangle((bx, hy + 17 * SS, bx + bw, hy + 39 * SS), radius=6 * SS, fill=c + (255,))
-        d.text((bx + bw / 2, hy + 28 * SS), t, font=f_small, fill=pin._on(c) + (255,), anchor='mm')
-        bx += bw + 6 * SS
-    if also:
-        bx += 8 * SS
-        d.text((bx, hy + 28 * SS), also_t, font=f_tiny, fill=MUTED + (255,), anchor='lm')
-        bx += d.textlength(also_t, font=f_tiny) + 8 * SS
-        for t, c in also:
-            bw = max(d.textlength(t, font=f_small) + 16 * SS, 30 * SS)
-            if bx + bw > hx + head_w - 8 * SS:
-                break
-            d.rounded_rectangle((bx, hy + 17 * SS, bx + bw, hy + 39 * SS), radius=6 * SS, fill=(255, 255, 255, 255), outline=c + (255,), width=int(2.4 * SS))
-            d.text((bx + bw / 2, hy + 28 * SS), t, font=f_small, fill=INK + (255,), anchor='mm')
-            bx += bw + 6 * SS
-    for i, r in enumerate(rows):
-        d.text((tx, hy + (60 + 30 * i) * SS), r, font=f_head, fill=INK + (255,), anchor='lm')
-
-    # legend (bottom left)
+    # ---- the strip at the bottom
     leg = []
     if aff:
-        leg.append(('line', [c for _, _, c, _, r in aff if r][:3] or [aff[0][2]], 'Normaler Linienweg'))
+        leg.append(('line', [c for _, _, c, _, r in aff if r][:3] or [aff[0][2]], 'Normaler Weg'))
     if unused:
-        leg.append(('line', [RED], (f"Ab {str(item['starts'])[8:10]}.{str(item['starts'])[5:7]}. " + ('fährt sie hier nicht' if len(aff) == 1 else 'fährt hier keine davon')) if item.get('starts')
-                    else 'Hier fährt sie gerade nicht' if len(aff) == 1 else 'Hier fährt gerade keine davon'))
+        leg.append(('line', [RED], (f"Ab {str(item['starts'])[8:10]}.{str(item['starts'])[5:7]}. " + ('fährt hier keine')) if item.get('starts')
+                    else 'Fährt hier nicht'))
     if slow:
-        leg.append(('slow', AMBER, 'Hier dauert es länger'))
+        leg.append(('slow', AMBER, 'Dauert länger'))
     if closed:
         st = str(item.get('starts') or '')
-        leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung (aktuell)' if re.search(r'sperr|einbahn|nicht (?:befahrbar|passierbar)|bauarbeit|baustelle|neubau', f"{item.get('title')} {item.get('desc')}", re.I) else 'Hier ist die Strecke zu'))
+        leg.append(('closed', RED, f'Sperrung ab {st[8:10]}.{st[5:7]}.' if st else 'Sperrung' if re.search(r'sperr|einbahn|nicht (?:befahrbar|passierbar)|bauarbeit|baustelle|neubau', f"{item.get('title')} {item.get('desc')}", re.I) else 'Strecke zu'))
     if now_dots:
         st_ = str(item.get('starts') or '')
         nc = [lcol[k] for k in lcol if any(k in q[2] for q in now_dots)]
-        leg.append(('detour', nc, (f'Weg ab {st_[8:10]}.{st_[5:7]}. laut Meldung' if st_ else 'Umleitung laut Meldung' + (f' ({oneway})' if oneway else '') if told else 'So fährt die Linie jetzt' if len(nc) == 1 else 'So fahren die Linien jetzt')))
-    show = lambda p: 0 < p[0] < W * SS and 104 * SS < p[1] < (H - 34) * SS and not (p[0] < 280 * SS and p[1] > (H - 220) * SS)
+        leg.append(('detour', nc, (f'Umleitung ab {st_[8:10]}.{st_[5:7]}.' if st_ else 'Umleitung' + (f' ({oneway})' if oneway else '') if told else 'Fährt jetzt so')))
+    show = inside
     if any(show(p) for p in sv.values()):
-        leg.append(('served', GREEN, 'Halt auf der Umleitung' if now_dots else 'Zusätzlicher Halt'))
+        leg.append(('served', GREEN, 'Zusätzlicher Halt'))
     if oneway and any(show(p) for p in sk.values()):
         leg.append(('skip', AMBER, f'Halt entfällt {oneway}' if oneway.startswith(('stadt', 'Richtung')) else 'Halt entfällt in eine Richtung'))
     elif any(show(sk[n]) for n in partly if n in sk):
-        leg.append(('skip', AMBER, 'Halt nur für manche Linien'))
+        leg.append(('skip', AMBER, 'Nur manche Linien'))
     if not oneway and any(n not in partly and show(p) for n, p in sk.items()):
         leg.append(('skip', RED, 'Halt entfällt'))
     elif sk:
         pass
     elif skipped:
-        leg.append(('skip', RED, 'Haltestelle im Sperrbereich'))
+        leg.append(('skip', RED, 'Im Sperrbereich'))
     if any(_clean_stop(q.get('name')) not in sv and _clean_stop(q.get('name')) not in sk and _clean_stop(q.get('name')) not in final for q in named):
-        leg.append(('stop', INK, 'Genannte Haltestelle'))
+        leg.append(('stop', INK, 'Genannter Halt'))
     if any(show(px((q['lat'], q['lon']))) for q in named if _clean_stop(q.get('name')) in final):
-        leg.append(('end', INK, 'Endstation, hier ist Schluss'))
-    if leg:
-        lw = max(d.textlength(t, font=f_small) for _, _, t in leg) + 76 * SS
-        lh = (18 + 26 * len(leg)) * SS
-        lx, ly = 18 * SS, (H - 18) * SS - lh - 34 * SS
-        d.rounded_rectangle((lx, ly, lx + lw, ly + lh), radius=12 * SS, fill=CARD + (240,))
-        for i, (kind_, c, t) in enumerate(leg):
-            yy = ly + (22 + 26 * i) * SS
-            a, b = (lx + 14 * SS, yy), (lx + 50 * SS, yy)
-            if kind_ == 'line':
-                _line(d, [a, b], (255, 255, 255, 255), 12 * SS)
-                for q, cc in enumerate(c):
-                    span = (b[0] - a[0]) / len(c)
-                    _line(d, [(a[0] + q * span, yy), (a[0] + (q + 1) * span, yy)], cc + (255,), 7 * SS)
-            elif kind_ == 'slow':
-                for col, wd in ((AMBER, 19), ((255, 255, 255), 13), (MUTED, 7)):
-                    _line(d, [a, b], col + (255,), wd * SS)
-            elif kind_ == 'closed':
-                _line(d, [a, b], RED + (70,), 18 * SS)
-                _line(d, [a, b], (255, 255, 255, 255), 10 * SS)
-                _line(d, [a, b], RED + (255,), 7 * SS, dash=(0.1, 11 * SS))
-            elif kind_ == 'detour':
-                _line(d, [a, b], tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,), 15 * SS)
-                for q in range(5):
-                    x, rr = a[0] + q * 9 * SS, 3.6 * SS
-                    d.ellipse((x - rr, yy - rr, x + rr, yy + rr), fill=c[q % len(c)] + (255,))
-            elif kind_ == 'end':
-                rr, h_, cx_ = 9 * SS, 3 * SS, (a[0] + b[0]) / 2
-                d.ellipse((cx_ - rr, yy - rr, cx_ + rr, yy + rr), fill=INK + (255,))
-                d.rectangle((cx_ - h_, yy - h_, cx_ + h_, yy + h_), fill=(255, 255, 255, 255))
-            else:
-                rr = 6 * SS
-                cx_ = (a[0] + b[0]) / 2
-                d.ellipse((cx_ - rr, yy - rr, cx_ + rr, yy + rr), fill=(255, 255, 255, 255),
-                          outline=c + (255,), width=int(2.6 * SS))
-            d.text((lx + 62 * SS, yy), t, font=f_small, fill=INK + (255,), anchor='lm')
-
-    # footer strip: brand + time (left), sources (right)
-    now = now or datetime.datetime.now()
-    left = f"Magdeburg Mobil · Live-Karte · {now.strftime('%d.%m.%Y %H:%M')} Uhr" + ('  ·  TEST' if sample else '')
-    right = ('Karte © Esri · ' if have_map else '') + 'Daten © OpenStreetMap-Mitwirkende · Meldung: MVB-Verkehrsmelder · inoffiziell'
-    fy0 = (H - 34) * SS
-    d.rectangle((0, fy0, W * SS, H * SS), fill=(17, 24, 39, 222))
-    d.text((18 * SS, fy0 + 17 * SS), left, font=f_small, fill=(255, 255, 255, 255), anchor='lm')
-    d.text(((W - 18) * SS, fy0 + 17 * SS), pin._fit(d, right, f_tiny, (W - 40) * SS - d.textlength(left, font=f_small) - 30 * SS),
-           font=f_tiny, fill=(203, 213, 225, 255), anchor='rm')
+        leg.append(('end', INK, 'Endstation'))
+    fy = (H - FOOT / 2) * SS
+    d.rectangle((0, (H - FOOT) * SS, W * SS, H * SS), fill=(255, 255, 255, 238))
+    d.line([(0, (H - FOOT) * SS), (W * SS, (H - FOOT) * SS)], fill=(209, 213, 219, 255), width=SS)
+    f_src = pin._font('Medium', 11 * SS)
+    src = ('Karte © Esri · ' if have_map else '') + 'Daten © OpenStreetMap-Mitwirkende'
+    room = (W - 14 - 16 - 20) * SS - d.textlength(src, font=f_src)
+    d.text(((W - 14) * SS, fy), src, font=f_src, fill=(107, 114, 128, 255), anchor='rm')
+    size, gap = 13.5, 18                               # one row: smaller when there is much to explain
+    wide = lambda f, g: sum((38 if t[0] in ('line', 'slow', 'closed', 'detour') else 20) * SS + d.textlength(t[2], font=f) + g * SS for t in leg)
+    while size > 10.5 and wide(pin._font('SemiBold', size * SS), gap) > room:
+        size, gap = size - .5, max(9, gap - 2)
+    f_leg, x = pin._font('SemiBold', size * SS), 16 * SS
+    for kind_, c, t in leg:
+        sign = 38 if kind_ in ('line', 'slow', 'closed', 'detour') else 20
+        need = sign * SS + d.textlength(t, font=f_leg)
+        if x + need > 16 * SS + room:
+            break
+        _symbol(d, kind_, c, x, fy)
+        d.text((x + sign * SS, fy), t, font=f_leg, fill=INK + (255,), anchor='lm')
+        x += need + gap * SS
 
     small = over.resize((W, H), Image.LANCZOS)
     out = base.convert('RGBA')
     out.alpha_composite(small)
+    out.alpha_composite(head, (0, 0))
     buf = io.BytesIO()
     out.convert('RGB').save(buf, 'PNG', optimize=False)
     return buf.getvalue()
+
+
+def _wrap(d, text, font, width, most):
+    """text in at most `most` rows; what does not fit ends in …"""
+    rows = ['']
+    words = str(text).split()
+    for n, wd in enumerate(words):
+        t = (rows[-1] + ' ' + wd).strip()
+        if d.textlength(t, font=font) <= width or not rows[-1]:
+            rows[-1] = t
+        elif len(rows) < most:
+            rows.append(wd)
+        else:
+            rows[-1] += ' ' + ' '.join(words[n:])
+            break
+    return [pin._fit(d, r, font, width) for r in rows]
+
+
+def _symbol(d, kind, c, x, y):
+    """One sign of the legend, starting at x, its middle at height y."""
+    a, b = (x + 4 * SS, y), (x + 28 * SS, y)
+    if kind == 'line':
+        span = (b[0] - a[0]) / len(c)
+        for q, cc in enumerate(c):
+            _line(d, [(a[0] + q * span, y), (a[0] + (q + 1) * span, y)], cc + (255,), 6 * SS)
+    elif kind == 'slow':
+        for col, wd in ((AMBER, 15), (CARD, 10), (MUTED, 5)):
+            _line(d, [a, b], col + (255,), wd * SS)
+    elif kind == 'closed':
+        _line(d, [a, b], tuple(int(v * .35 + 255 * .65) for v in RED) + (255,), 14 * SS)
+        _line(d, [a, b], CARD + (255,), 8 * SS)
+        _line(d, [a, b], RED + (255,), 5.5 * SS, dash=(0.1, 8 * SS))
+    elif kind == 'detour':
+        _line(d, [a, b], tuple(int(v * .35 + 255 * .65) for v in AMBER) + (255,), 12 * SS)
+        for q in range(4):
+            xx, rr = a[0] + q * 8 * SS, 3 * SS
+            d.ellipse((xx - rr, y - rr, xx + rr, y + rr), fill=c[q % len(c)] + (255,))
+    elif kind == 'end':
+        cx, rr, h_ = x + 7 * SS, 7.5 * SS, 2.5 * SS
+        d.ellipse((cx - rr, y - rr, cx + rr, y + rr), fill=INK + (255,))
+        d.rectangle((cx - h_, y - h_, cx + h_, y + h_), fill=CARD + (255,))
+    else:
+        cx, rr = x + 7 * SS, 6 * SS
+        d.ellipse((cx - rr, y - rr, cx + rr, y + rr), fill=CARD + (255,), outline=c + (255,), width=int(2.6 * SS))
+
+
+def _head(item, lines, pcol, now, sample):
+    """The small card top left: kind, lines, title, place, time. -> (picture, right edge, bottom edge)"""
+    from PIL import Image, ImageDraw
+    im = Image.new('RGBA', (W * SS, 260 * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    f_kind, f_head, f_no, f_sub = pin._font('Bold', 13 * SS), pin._font('Bold', 21 * SS), pin._font('Bold', 15 * SS), pin._font('Medium', 13 * SS)
+    short = lambda k: str((lines.get(k) or {}).get('short') or k.split(':', 1)[-1])
+    color = lambda k: pin._rgb((lines.get(k) or {}).get('color') or '#64748b')
+    bwid = lambda k: max(d.textlength(short(k), font=f_no) + 15 * SS, 32 * SS)
+    m, px_, py_ = 16 * SS, 16 * SS, 13 * SS            # margin, padding
+    most = 560 * SS
+    title = str(item.get('title') or 'Störung').strip()
+    if item.get('lines'):                              # the lines come as badges
+        title = re.sub(r'^Linien?\s[^:]{1,60}:\s*(?=\S)', '', title) or title
+    title = title[:1].upper() + title[1:]
+    rows = _wrap(d, title, f_head, most, 2)
+    key = lambda t: re.sub(r'[^a-zäöü]', '', str(t).lower().replace('ß', 'ss'))
+    spot = ', '.join(dict.fromkeys(str(q.get('label') or '') for q in (item.get('pins') or [])[:2] if q.get('label')))
+    sub = [spot] if spot and key(spot)[:9] not in key(title) else []
+    sub = ' · '.join(sub + [f"Stand {now.strftime('%d.%m.%Y, %H:%M')} Uhr"])
+    sub = pin._fit(d, sub, f_sub, most)
+    kind = kind_name(item).upper()
+    own = (item.get('lines') or [])[:10]
+    also = [k for k in (item.get('also') or [])[:6] if k in lines]      # run there too, but are not in the message
+    note, also_t = 'Alle Linien, hier fahren:' if item.get('net') and own else '', 'dort auch:'
+    test_w = d.textlength('TEST', font=f_kind) + 14 * SS if sample else 0
+    top_w = 27 * SS + d.textlength(kind, font=f_kind) + (10 * SS + test_w if sample else 0)
+    bad_w = (d.textlength(note, font=f_sub) + 8 * SS if note else 0) + sum(bwid(k) + 5 * SS for k in own)
+    bad_w += (10 * SS + d.textlength(also_t, font=f_sub) + 7 * SS + sum(bwid(k) + 5 * SS for k in also)) if also else 0
+    one = top_w + 14 * SS + bad_w <= max(most, max(d.textlength(t, font=f_head) for t in rows))      # kind and lines side by side
+    w = max([d.textlength(t, font=f_head) for t in rows] + [d.textlength(sub, font=f_sub), top_w + 14 * SS + bad_w if one else max(top_w, bad_w)]) + 2 * px_
+    h = 2 * py_ + 26 * SS + (0 if one else 31 * SS) + 7 * SS + 27 * SS * len(rows) + 19 * SS
+    d.rounded_rectangle((m, m + 3 * SS, m + w, m + h + 3 * SS), radius=12 * SS, fill=(15, 23, 42, 46))
+    d.rounded_rectangle((m, m, m + w, m + h), radius=12 * SS, fill=CARD + (250,), outline=(209, 213, 219, 255), width=SS)
+    x, y = m + px_, m + py_ + 13 * SS
+    _warn_icon(d, x + 10 * SS, y, 11 * SS, pcol + (255,))
+    x += 27 * SS
+    d.text((x, y), kind, font=f_kind, fill=(pcol if pcol == RED else (180, 83, 9)) + (255,), anchor='lm')      # amber is too pale for letters
+    x += d.textlength(kind, font=f_kind) + 10 * SS
+    if sample:
+        d.rounded_rectangle((x, y - 10 * SS, x + test_w, y + 10 * SS), radius=5 * SS, fill=INK + (255,))
+        d.text((x + test_w / 2, y), 'TEST', font=f_kind, fill=CARD + (255,), anchor='mm')
+        x += test_w + 10 * SS
+    x += 4 * SS
+    if not one:
+        x, y = m + px_, y + 31 * SS
+    if note:
+        d.text((x, y), note, font=f_sub, fill=MUTED + (255,), anchor='lm')
+        x += d.textlength(note, font=f_sub) + 8 * SS
+    for ks, hollow in ((own, False), (also, True)):
+        if hollow and ks:
+            x += 10 * SS
+            d.text((x, y), also_t, font=f_sub, fill=MUTED + (255,), anchor='lm')
+            x += d.textlength(also_t, font=f_sub) + 7 * SS
+        for k in ks:
+            c, bw = color(k), bwid(k)
+            d.rounded_rectangle((x, y - 12 * SS, x + bw, y + 12 * SS), radius=6 * SS, fill=(CARD if hollow else c) + (255,), outline=c + (255,) if hollow else None, width=int(2.2 * SS) if hollow else 0)
+            d.text((x + bw / 2, y), short(k), font=f_no, fill=(INK if hollow else pin._on(c)) + (255,), anchor='mm')
+            x += bw + 5 * SS
+    y += 13 * SS + 7 * SS
+    for t in rows:
+        d.text((m + px_, y + 13 * SS), t, font=f_head, fill=INK + (255,), anchor='lm')
+        y += 27 * SS
+    d.text((m + px_, y + 9 * SS), sub, font=f_sub, fill=MUTED + (255,), anchor='lm')
+    return im.resize((W, 260), Image.LANCZOS), (m + w) / SS, (m + h) / SS

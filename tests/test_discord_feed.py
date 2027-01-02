@@ -85,6 +85,18 @@ class ImageTest(unittest.TestCase):
                      detour={'tram:9': [[[52.12, 11.62], [52.0, 11.9], [52.13, 11.62]]]})):
             self.assertEqual(disrimage.render(item, ln, {'tram:9': ln['tram:9']['shapes']})[:4], b'\x89PNG')
 
+    def test_no_brand_bar_but_sources(self):
+        import io
+        import disrimage
+        from PIL import Image
+        ln = {'tram:9': {'short': '9', 'type': 'tram', 'color': '#006651', 'shapes': [[[52.10, 11.62], [52.17, 11.63]]], 'stops': []}}
+        item = it('a', 'Linien 1, 2, 3, 4, 5, 6, 8, 9 und 10: ' + 'Sehr langer Titel einer Meldung ' * 6, lines=['tram:9'] * 12, also=['tram:9'] * 6, pins=[{'lat': 52.12, 'lon': 11.62, 'label': 'Hier'}])
+        im = Image.open(io.BytesIO(disrimage.render(item, ln, sample=True))).convert('RGB')
+        self.assertEqual(im.size, (1280, 720))
+        self.assertGreater(min(im.getpixel((640, 716))), 225)                  # a light strip, not the dark bar
+        self.assertLess(min(min(im.getpixel((x, 704))) for x in range(1040, 1270)), 170)      # the sources stand there
+        self.assertEqual(im.getpixel((1000, 60)), (238, 240, 242))             # the head stays small
+
     def test_no_bus_through_the_closed_street(self):
         import io
         import disrimage
